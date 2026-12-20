@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { OpenCodeEventBridge, SseParser, normalizeOpenCodeEvent } from '../lib/events.js'
-import { PREFERRED_MODEL_SPEC, pickPreferredModel } from '../lib/service.js'
+import * as serviceModule from '../lib/service.js'
 import { OpenCodeClient } from '../lib/opencode.js'
 
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -36,21 +36,9 @@ test('normalizeOpenCodeEvent projects session/message metadata without large pay
   assert.equal(normalizeOpenCodeEvent({ data: {} }, 1), null)
 })
 
-test('pickPreferredModel prefers deepseek/deepseek-flash (high) over minimax-cn and opencode copies', () => {
-  const catalog = [
-    { providerID: 'minimax-cn', modelID: 'DeepSeek-Flash', id: 'DeepSeek-Flash', name: 'DeepSeek V4.1 Flash 1214', enabled: true, variants: [{ id: 'none' }] },
-    { providerID: 'opencode', modelID: 'deepseek-v4.1-flash-free', id: 'deepseek-v4.1-flash-free', name: 'DeepSeek V4.1 Flash 1214 Free', enabled: true, variants: [{ id: 'low' }] },
-    { providerID: 'deepseek', modelID: 'deepseek-flash', id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash 1214', enabled: true, variants: [{ id: 'none' }, { id: 'low' }, { id: 'high' }, { id: 'max' }] },
-  ]
-  const ref = pickPreferredModel(catalog, { defaultModel: { id: 'DeepSeek-Flash', providerID: 'minimax-cn' } })
-  assert.deepEqual(ref, { id: 'deepseek-flash', providerID: 'deepseek', variant: 'high' })
-  assert.deepEqual([...PREFERRED_MODEL_SPEC.variants], ['none', 'low', 'high', 'max'])
-  // Disabled preferred model is not chosen; falls back to the supplied default.
-  const disabled = catalog.map((m) => m.providerID === 'deepseek' ? { ...m, enabled: false } : m)
-  const fallback = pickPreferredModel(disabled, { defaultModel: { id: 'm1', providerID: 'p1' } })
-  assert.deepEqual(fallback, { id: 'm1', providerID: 'p1' })
-  // No catalog entry and no default -> null (never silently selects a look-alike).
-  assert.equal(pickPreferredModel(catalog.filter((m) => m.providerID !== 'deepseek'), { defaultModel: null }), null)
+test('the host no longer exports or imposes a preferred/default OpenCode model', () => {
+  assert.equal('PREFERRED_MODEL_SPEC' in serviceModule, false)
+  assert.equal('pickPreferredModel' in serviceModule, false)
 })
 
 test('OpenCodeClient.listAllSessions queries the global catalog and openEventStream sends SSE headers', async () => {

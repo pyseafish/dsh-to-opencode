@@ -439,6 +439,27 @@ var OC_TOOL_STATUS_KEYS = {
   error: "tool.status.error"
 };
 
+// DSH's TerminalBlock requires a complete labels object (the host bundle has
+// no built-in default): every key the card formats must be present.
+function ocTerminalLabels(t) {
+  return {
+    signal: function (signal) { return t("tool.signal", { signal: String(signal) }); },
+    exitCode: function (code) { return t("tool.exitCode", { code: String(code) }); },
+    commandLine: function (line) { return t("tool.commandLine", { line: String(line) }); },
+    noExitCode: t("tool.noExitCode"),
+    running: t("tool.status.running"),
+    failed: t("tool.status.error"),
+    done: t("tool.status.completed"),
+    copy: t("chat.copyCode"),
+    copied: t("chat.copied"),
+    noOutput: t("tool.empty"),
+    collapseAria: t("tool.collapse"),
+    collapse: t("tool.collapse"),
+    expandAria: function (hidden) { return t("tool.expandAria", { count: String(hidden) }); },
+    expand: function (hidden) { return t("tool.expand", { count: String(hidden) }); }
+  };
+}
+
 function OcToolCard(props) {
   var t = props.t || ocI18nFallback;
   var part = props.part || {};
@@ -478,7 +499,8 @@ function OcToolCard(props) {
           output: outputText || errorText,
           exitCode: typeof exitCode === "number" ? exitCode : (status === "error" ? 1 : undefined),
           running: toolRunning,
-          maxLines: 12
+          maxLines: 12,
+          labels: ocTerminalLabels(t)
         })
       ));
     } else {
@@ -881,7 +903,9 @@ function ocFindModelOption(ref, options) {
 function ocModelRefFromOption(option, variant) {
   if (!option || typeof option !== "object") return null;
   var ref = { id: option.id || option.modelID, providerID: option.providerID };
-  var nextVariant = variant || option.variant || ocDefaultVariantForOption(option);
+  // Only carry a variant when one was explicitly chosen (or the option itself
+  // names one); switching models otherwise lets OpenCode use its own default.
+  var nextVariant = variant || option.variant;
   if (nextVariant) ref.variant = nextVariant;
   return ref.id && ref.providerID ? ref : null;
 }
@@ -1041,20 +1065,6 @@ function ocEffortLevels(option) {
   return ids;
 }
 
-function ocDefaultVariantForOption(option) {
-  if (!option) return undefined;
-  var ids = ocEffortLevels(option);
-  if (!ids.length) return undefined;
-  if (option.providerID === OC_PREFERRED_MODEL.providerID && (option.modelID === OC_PREFERRED_MODEL.modelID || option.id === OC_PREFERRED_MODEL.modelID)) {
-    if (ids.indexOf(OC_PREFERRED_MODEL.defaultVariant) >= 0) return OC_PREFERRED_MODEL.defaultVariant;
-  }
-  return ids[0];
-}
-
-function ocIsPreferredOption(option) {
-  return !!(option && option.providerID === OC_PREFERRED_MODEL.providerID && (option.modelID === OC_PREFERRED_MODEL.modelID || option.id === OC_PREFERRED_MODEL.modelID));
-}
-
 /** Aggregate OpenCode message token/cost metadata into DSH-style context stats. */
 function ocComputeContextStats(messages) {
   var list = Array.isArray(messages) ? messages : [];
@@ -1143,8 +1153,8 @@ function OcEffortSlider(props) {
   var valueIndex = levels.indexOf(value);
   var currentIndex = valueIndex;
   if (currentIndex < 0) {
-    var fallback = props.fallbackValue || OC_PREFERRED_MODEL.defaultVariant;
-    currentIndex = levels.indexOf(fallback);
+    var fallback = props.fallbackValue || "";
+    currentIndex = fallback ? levels.indexOf(fallback) : -1;
     if (currentIndex < 0) currentIndex = 0;
   }
   var pct = levels.length > 1 ? Math.round((currentIndex / (levels.length - 1)) * 100) : 0;

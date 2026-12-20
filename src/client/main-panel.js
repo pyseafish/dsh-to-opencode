@@ -73,10 +73,7 @@ function MainPanel(props) {
   var serverState = React.useState(null); var server = serverState[0]; var setServer = serverState[1];
   var settingsState = React.useState(null); var settings = settingsState[0]; var setSettings = settingsState[1];
   var modelsState = React.useState([]); var models = modelsState[0]; var setModels = modelsState[1];
-  var defaultModelState = React.useState(null); var defaultModel = defaultModelState[0]; var setDefaultModel = defaultModelState[1];
-  var preferredModelState = React.useState(null); var preferredModel = preferredModelState[0]; var setPreferredModel = preferredModelState[1];
   var sessionsState = React.useState([]); var sessions = sessionsState[0]; var setSessions = sessionsState[1];
-  var scopeState = React.useState("all"); var scope = scopeState[0]; var setScope = scopeState[1];
   var viewState = React.useState("chat"); var view = viewState[0]; var setView = viewState[1];
   var liveState = React.useState(false); var live = liveState[0]; var setLive = liveState[1];
   var modelListOpenState = React.useState(true); var modelListOpen = modelListOpenState[0]; var setModelListOpen = modelListOpenState[1];
@@ -103,33 +100,14 @@ function MainPanel(props) {
     return Array.isArray(stored) ? stored.filter(function (item) { return typeof item === "string" && item; }).slice(0, 8) : [];
   });
   var recents = recentsState[0]; var setRecents = recentsState[1];
-  var chosenModelState = React.useState(function () {
-    var stored = ocReadStore(OC_STORE_MODEL, null);
-    if (!stored || typeof stored !== "object" || !stored.id || !stored.providerID) return null;
-    // Ignore a stale v1 choice that points at minimax-cn's identically named
-    // "DeepSeek-Flash"; new chats should use deepseek/deepseek-flash instead.
-    if (stored.providerID === "minimax-cn" && (stored.id === "DeepSeek-Flash" || stored.modelID === "DeepSeek-Flash")) return null;
-    return { id: stored.id, providerID: stored.providerID, variant: stored.variant };
-  });
-  var chosenModel = chosenModelState[0]; var setChosenModel = chosenModelState[1];
   var draftState = React.useState(""); var draft = draftState[0]; var setDraft = draftState[1];
   var sendingState = React.useState(false); var sending = sendingState[0]; var setSending = sendingState[1];
   var stoppingState = React.useState(false); var stopping = stoppingState[0]; var setStopping = stoppingState[1];
-  var searchState = React.useState(""); var search = searchState[0]; var setSearch = searchState[1];
-  var sideState = React.useState(function () {
-    var stored = ocReadStore(OC_STORE_SIDE, true);
-    return stored !== false && !ocIsNarrow();
-  });
-  var sideOpen = sideState[0]; var setSideOpen = sideState[1];
+  var nav = ocNavUseState();
   var popoverState = React.useState(null); var popover = popoverState[0]; var setPopover = popoverState[1];
   var toastState = React.useState(null); var toast = toastState[0]; var setToast = toastState[1];
   var restartingState = React.useState(false); var restarting = restartingState[0]; var setRestarting = restartingState[1];
   var refreshingState = React.useState(false); var refreshing = refreshingState[0]; var setRefreshing = refreshingState[1];
-  var newTitleOpenState = React.useState(false); var newTitleOpen = newTitleOpenState[0]; var setNewTitleOpen = newTitleOpenState[1];
-  var newTitleState = React.useState(""); var newTitle = newTitleState[0]; var setNewTitle = newTitleState[1];
-  var renamingIdState = React.useState(null); var renamingId = renamingIdState[0]; var setRenamingId = renamingIdState[1];
-  var renameDraftState = React.useState(""); var renameDraft = renameDraftState[0]; var setRenameDraft = renameDraftState[1];
-  var deletingIdState = React.useState(null); var deletingId = deletingIdState[0]; var setDeletingId = deletingIdState[1];
   var dirDraftState = React.useState(""); var dirDraft = dirDraftState[0]; var setDirDraft = dirDraftState[1];
   var dirErrorState = React.useState(""); var dirError = dirErrorState[0]; var setDirError = dirErrorState[1];
   var jumpState = React.useState(false); var jump = jumpState[0]; var setJump = jumpState[1];
@@ -152,9 +130,6 @@ function MainPanel(props) {
   var serverRef = React.useRef(null);
   var serverReadyRef = React.useRef(false);
   var phaseRef = React.useRef("loading");
-  var chosenModelRef = React.useRef(null);
-  var defaultModelRef = React.useRef(null);
-  var preferredModelRef = React.useRef(null);
   var liveMsgTimerRef = React.useRef(null);
   var liveSessionsTimerRef = React.useRef(null);
   var messagesRef = React.useRef([]);
@@ -179,7 +154,8 @@ function MainPanel(props) {
   var dirAnchorRef = React.useRef(null);
   var modelAnchorRef = React.useRef(null);
   var keysAnchorRef = React.useRef(null);
-  var newTitleRef = React.useRef(null);
+  var handledRequestRef = React.useRef(0);
+  var handledCommandRef = React.useRef(0);
 
   // ----- derived -----
   var serverStateKey = server && server.state ? String(server.state) : (phase === "loading" ? "starting" : "stopped");
@@ -204,8 +180,9 @@ function MainPanel(props) {
 
   var currentDir = currentDirValue();
   var displayDir = currentDir || hostDir || "";
-  var pendingModel = chosenModel || preferredModel || defaultModel || null;
-  var selectedModel = activeRow && activeRow.model ? activeRow.model : pendingModel;
+  // Only an open session carries a model. New chats send no model at all so
+  // OpenCode applies whatever model the user has configured there.
+  var selectedModel = activeRow && activeRow.model ? activeRow.model : null;
   var selectedModelLabel = selectedModel ? ocModelLabel(selectedModel, models) : t("model.none");
   var selectedVariantLabel = selectedModel && selectedModel.variant ? ocVariantLabel(selectedModel.variant, t) : "";
   var selectedModelFullLabel = selectedModel ? ocModelFullLabel(selectedModel, models) + (selectedVariantLabel ? " · " + selectedVariantLabel : "") : t("model.none");
@@ -222,9 +199,6 @@ function MainPanel(props) {
   serverRef.current = server;
   serverReadyRef.current = serverReady;
   phaseRef.current = phase;
-  chosenModelRef.current = chosenModel;
-  defaultModelRef.current = defaultModel;
-  preferredModelRef.current = preferredModel;
   sessionsRef.current = sessions;
   recentsRef.current = recents;
   draftRef.current = draft;
@@ -262,19 +236,11 @@ function MainPanel(props) {
     ocWriteStore(OC_STORE_RECENTS, next);
   }
 
-  function toggleSide() {
-    var next = !sideOpen;
-    setSideOpen(next);
-    ocWriteStore(OC_STORE_SIDE, next);
-  }
-
   function applyBootData(data) {
     if (!data || typeof data !== "object") return;
     if (data.server && typeof data.server === "object") setServer(data.server);
     if (data.settings && typeof data.settings === "object") setSettings(data.settings);
     if (Array.isArray(data.models)) setModels(data.models);
-    if (data.defaultModel !== undefined) setDefaultModel(data.defaultModel || null);
-    if (data.preferredModel !== undefined) setPreferredModel(data.preferredModel || null);
     if (Array.isArray(data.sessions)) {
       setSessions(data.sessions);
       if (activeIdRef.current) {
@@ -537,9 +503,6 @@ function MainPanel(props) {
     setMsgError("");
     setLoadingMsgs(false);
     setPopover(null);
-    setDeletingId(null);
-    setRenamingId(null);
-    setRenameDraft("");
     followRef.current = true;
     setJump(false);
     var dir = typeof row.directory === "string" ? row.directory : "";
@@ -551,7 +514,6 @@ function MainPanel(props) {
       setDirMode(nextMode);
       setManualDir(same ? "" : dir);
     }
-    if (ocIsNarrow()) setSideOpen(false);
     refreshMessages(sid, { silent: false });
     softBoot().catch(function () { /* keep the current view */ });
     focusComposer();
@@ -574,12 +536,8 @@ function MainPanel(props) {
     setLoadingMsgs(false);
     setDraft("");
     setPopover(null);
-    setDeletingId(null);
-    setRenamingId(null);
-    setRenameDraft("");
     followRef.current = true;
     setJump(false);
-    if (ocIsNarrow()) setSideOpen(false);
     focusComposer();
   }
 
@@ -589,8 +547,6 @@ function MainPanel(props) {
     var payload = {};
     if (dir) payload.directory = dir;
     if (opts.title) payload.title = opts.title;
-    var modelRef = chosenModelRef.current || preferredModelRef.current || defaultModelRef.current || null;
-    if (modelRef) payload.model = modelRef;
     var data = await ocApiCreateSession(payload);
     var row = data && data.session ? data.session : null;
     if (row && row.id) {
@@ -617,80 +573,6 @@ function MainPanel(props) {
       setJump(false);
     }
     return row;
-  }
-
-  async function createWithTitle() {
-    var title = String(newTitle || "").trim();
-    setNewTitleOpen(false);
-    setNewTitle("");
-    if (!title) { startNewChat(); return; }
-    if (creatingRef.current) return;
-    creatingRef.current = true;
-    try {
-      var row = await createSession({ title: title });
-      if (row && row.id && mountedRef.current) {
-        if (ocIsNarrow()) setSideOpen(false);
-        refreshMessages(row.id, { silent: false });
-        focusComposer();
-      }
-    } catch (error) {
-      if (mountedRef.current) showToast("error", t("composer.createFailed", { message: ocStringifyError(error) }));
-    } finally {
-      creatingRef.current = false;
-    }
-  }
-
-  async function saveRename(row) {
-    if (!row || !row.id) return;
-    var title = String(renameDraft || "").trim();
-    if (!title || title === (row.title || "")) {
-      setRenamingId(null);
-      setRenameDraft("");
-      return;
-    }
-    try {
-      await ocApiRenameSession(row.id, title);
-      if (!mountedRef.current) return;
-      setSessions(function (prev) {
-        return prev.map(function (r) { return r && r.id === row.id ? Object.assign({}, r, { title: title }) : r; });
-      });
-      setActiveRow(function (prev) { return prev && prev.id === row.id ? Object.assign({}, prev, { title: title }) : prev; });
-      setRenamingId(null);
-      setRenameDraft("");
-      showToast("ok", t("side.renamed"));
-    } catch (error) {
-      if (mountedRef.current) showToast("error", t("side.renameFailed", { message: ocStringifyError(error) }));
-    }
-  }
-
-  async function deleteRow(row) {
-    if (!row || !row.id) return;
-    try {
-      await ocApiDeleteSession(row.id);
-      if (!mountedRef.current) return;
-      setSessions(function (prev) {
-        return prev.filter(function (r) { return !r || r.id !== row.id; });
-      });
-      setDeletingId(null);
-      if (activeIdRef.current === row.id) {
-        msgTokenRef.current++;
-        activeIdRef.current = null;
-        activeRowRef.current = null;
-        setActiveId(null);
-        setActiveRow(null);
-        waitingRef.current = false;
-        setWaiting(false);
-        busyRef.current = false;
-        setBusy(false);
-        promptAtRef.current = 0;
-        seenBusyRef.current = false;
-        setMessageList([]);
-        setMsgError("");
-      }
-      showToast("ok", t("side.deleted"));
-    } catch (error) {
-      if (mountedRef.current) showToast("error", t("side.deleteFailed", { message: ocStringifyError(error) }));
-    }
   }
 
   // ----- directory -----
@@ -760,58 +642,45 @@ function MainPanel(props) {
     }
   }
 
-  // ----- model -----
+  // ----- model (in-session switching only; no default/preferred model) -----
+  function setSessionModel(rowId, model) {
+    setActiveRow(function (prev) { return prev && prev.id === rowId ? Object.assign({}, prev, { model: model }) : prev; });
+    setSessions(function (prev) {
+      return prev.map(function (row) { return row && row.id === rowId ? Object.assign({}, row, { model: model }) : row; });
+    });
+  }
+
   async function applyModelRef(ref, errorKey) {
     if (!ref) return;
-    var prevRef = chosenModelRef.current || null;
-    chosenModelRef.current = ref;
-    setChosenModel(ref);
-    ocWriteStore(OC_STORE_MODEL, ref);
     var sid = activeIdRef.current;
-    if (!sid) {
-      focusComposer();
-      return;
-    }
+    if (!sid) return;
+    var prevRow = activeRowRef.current;
+    var prevModel = prevRow && prevRow.id === sid && prevRow.model ? prevRow.model : null;
+    // Optimistic update keeps the menu/slider responsive; reverted on failure.
+    setSessionModel(sid, ref);
     try {
       await ocApiSetModel(sid, ref);
-      if (!mountedRef.current) return;
-      setActiveRow(function (prev) { return prev && prev.id === sid ? Object.assign({}, prev, { model: ref }) : prev; });
-      setSessions(function (prev) {
-        return prev.map(function (row) { return row && row.id === sid ? Object.assign({}, row, { model: ref }) : row; });
-      });
     } catch (error) {
       if (mountedRef.current) {
-        // Roll back the pending selection so the UI still reflects the model in use.
-        chosenModelRef.current = prevRef;
-        setChosenModel(prevRef);
-        ocWriteStore(OC_STORE_MODEL, prevRef);
+        setSessionModel(sid, prevModel);
         showToast("error", t(errorKey || "model.switchFailed", { message: ocStringifyError(error) }));
       }
     }
   }
 
   async function chooseModel(option, variantOverride) {
-    if (!option) return;
-    var levels = ocEffortLevels(option);
+    if (!option || !activeIdRef.current) return;
     var current = selectedModel;
     var sameBase = !!(current && String(current.providerID || "") === String(option.providerID || "")
       && String(current.id || current.modelID || "") === String(option.id || option.modelID || ""));
-    var keepVariant = sameBase && current && current.variant && (levels.indexOf(current.variant) >= 0 || levels.length === 0);
-    var variant = variantOverride || (keepVariant ? current.variant : ocDefaultVariantForOption(option));
+    if (!variantOverride && sameBase) { setPopover(null); return; }
+    var levels = ocEffortLevels(option);
+    var variant = variantOverride || (sameBase && current && current.variant && levels.indexOf(current.variant) >= 0 ? current.variant : undefined);
     var ref = ocModelRefFromOption(option, variant);
     if (!ref) return;
     // Choosing a model closes the popover; changing only the effort keeps it open so
     // the slider stays visible for further adjustments.
     if (!variantOverride) setPopover(null);
-    else if (sameBase) {
-      // Optimistic local update keeps the slider responsive while the host call settles.
-      chosenModelRef.current = ref;
-      setChosenModel(ref);
-      setActiveRow(function (prev) { return prev && prev.id === activeIdRef.current ? Object.assign({}, prev, { model: ref }) : prev; });
-      setSessions(function (prev) {
-        return prev.map(function (row) { return row && row.id === activeIdRef.current ? Object.assign({}, row, { model: ref }) : row; });
-      });
-    }
     await applyModelRef(ref, variantOverride && sameBase ? "model.switchVariantFailed" : "model.switchFailed");
   }
 
@@ -1114,15 +983,71 @@ function MainPanel(props) {
     return function () { clearTimeout(timer); };
   }, [toast]);
 
-  function dismissNewTitle() {
-    setNewTitleOpen(false);
-    setNewTitle("");
-  }
+  // ----- DSH sidebar integration (source switcher + session list) -----
+  // Publish the panel's OpenCode session state into the shared sidebar store.
+  React.useEffect(function () {
+    var patch = {
+      sessionsLoading: sessionsLoading,
+      sessionsError: sessionsError,
+      phase: phase,
+      activeId: activeId,
+      serverReady: serverReady,
+      live: live
+    };
+    // While a freshly mounted panel is still booting, keep the list the sidebar
+    // may already have loaded instead of flashing an empty state.
+    if (phase === "ready" || sessions.length) {
+      patch.sessions = sessions;
+      patch.loaded = phase === "ready";
+    }
+    ocNavPublish(patch);
+  }, [sessions, sessionsLoading, sessionsError, phase, activeId, serverReady, live]);
+
+  // Process requests queued by the DSH sidebar (open session / new chat).
+  React.useEffect(function () {
+    var req = nav.request;
+    if (!req || !req.seq || req.seq <= handledRequestRef.current) return;
+    if (req.type === "select" && phase !== "ready") return;
+    handledRequestRef.current = req.seq;
+    if (req.type === "new") startNewChat();
+    else if (req.type === "select" && req.row) selectSession(req.row);
+  }, [nav.request, phase]);
+
+  // Mirror sidebar rename/delete mutations into the panel's local state.
+  React.useEffect(function () {
+    var cmd = nav.command;
+    if (!cmd || !cmd.seq || cmd.seq <= handledCommandRef.current) return;
+    handledCommandRef.current = cmd.seq;
+    if (cmd.type === "rename") {
+      setSessions(function (prev) {
+        return prev.map(function (row) { return row && row.id === cmd.id ? Object.assign({}, row, { title: cmd.title }) : row; });
+      });
+      setActiveRow(function (prev) { return prev && prev.id === cmd.id ? Object.assign({}, prev, { title: cmd.title }) : prev; });
+    } else if (cmd.type === "delete") {
+      setSessions(function (prev) { return prev.filter(function (row) { return !row || row.id !== cmd.id; }); });
+      if (activeIdRef.current === cmd.id) {
+        msgTokenRef.current++;
+        activeIdRef.current = null;
+        activeRowRef.current = null;
+        setActiveId(null);
+        setActiveRow(null);
+        waitingRef.current = false;
+        setWaiting(false);
+        busyRef.current = false;
+        setBusy(false);
+        promptAtRef.current = 0;
+        seenBusyRef.current = false;
+        setMessageList([]);
+        setMsgError("");
+        setLoadingMsgs(false);
+      }
+    }
+  }, [nav.command]);
+
   ocUseDismiss(statusAnchorRef, popover === "status", closePopover);
   ocUseDismiss(dirAnchorRef, popover === "dir", closePopover);
   ocUseDismiss(modelAnchorRef, popover === "model", closePopover);
   ocUseDismiss(keysAnchorRef, popover === "keys", closePopover);
-  ocUseDismiss(newTitleRef, newTitleOpen, dismissNewTitle);
 
   // expose the latest closures to interval callbacks
   latestRef.current = {
@@ -1155,15 +1080,9 @@ function MainPanel(props) {
     }
     modelGroupMap[gname].options.push(mm);
   }
-  // Put the preferred DeepSeek provider group first; keep catalog order otherwise.
-  modelGroups.sort(function (a, b) {
-    var ap = a.providerID === OC_PREFERRED_MODEL.providerID ? 0 : 1;
-    var bp = b.providerID === OC_PREFERRED_MODEL.providerID ? 0 : 1;
-    return ap - bp;
-  });
   var selectedOption = ocFindModelOption(selectedModel, optionList);
   var selectedLevels = ocEffortLevels(selectedOption);
-  var selectedVariant = selectedModel && selectedModel.variant ? String(selectedModel.variant) : (selectedOption ? (ocDefaultVariantForOption(selectedOption) || "") : "");
+  var selectedVariant = selectedModel && selectedModel.variant ? String(selectedModel.variant) : "";
   var selectedSameBase = function (option) {
     return !!(selectedModel && option && String(selectedModel.providerID || "") === String(option.providerID || "")
       && String(selectedModel.id || selectedModel.modelID || "") === String(option.id || option.modelID || ""));
@@ -1284,22 +1203,18 @@ function MainPanel(props) {
                         h("div", { className: "oc-pop-group" }, group.name),
                         group.options.map(function (option) {
                           var selected = selectedSameBase(option);
-                          var isDefault = defaultModel && ocSameModelRef(defaultModel, option);
-                          var isPreferred = ocIsPreferredOption(option);
                           return h("button", {
                             key: (option.providerID || "") + "/" + (option.id || option.modelID || ""),
                             type: "button",
                             role: "menuitemradio",
                             "aria-checked": selected ? "true" : "false",
-                            className: ocCls("oc-pop-item oc-model-item", selected && "is-selected", isPreferred && "is-preferred"),
+                            className: ocCls("oc-pop-item oc-model-item", selected && "is-selected"),
                             "data-oc-model-option": (option.providerID || "") + "/" + (option.modelID || option.id || ""),
                             "data-oc-provider-id": option.providerID || "",
                             "data-oc-model-id": option.modelID || option.id || "",
                             onClick: function () { chooseModel(option); }
                           },
                             h("span", { className: "oc-pop-item-main" }, option.name || option.modelID || option.id || ""),
-                            isPreferred ? h("span", { className: "oc-chip oc-chip-preferred" }, t("model.picker.recommended")) : null,
-                            isDefault && !isPreferred ? h("span", { className: "oc-chip" }, t("model.picker.default")) : null,
                             selected ? ocIcon("check", 14) : null
                           );
                         })
@@ -1315,18 +1230,19 @@ function MainPanel(props) {
           "aria-label": t("model.picker.effort"),
           "data-oc-effort-row": "1"
         },
-          selectedOption && selectedLevels.length
-            ? h(OcEffortSlider, {
-                levels: selectedLevels,
-                value: selectedVariant,
-                fallbackValue: OC_PREFERRED_MODEL.defaultVariant,
-                providerID: selectedOption.providerID || "",
-                modelID: selectedOption.modelID || selectedOption.id || "",
-                t: t,
-                lang: lang,
-                onChange: function (nextVariant) { chooseModel(selectedOption, nextVariant); }
-              })
-            : h("div", { className: "oc-key-hint oc-model-effort-empty" }, t("model.picker.variantMissing"))
+          selectedOption
+            ? (selectedLevels.length
+                ? h(OcEffortSlider, {
+                    levels: selectedLevels,
+                    value: selectedVariant,
+                    providerID: selectedOption.providerID || "",
+                    modelID: selectedOption.modelID || selectedOption.id || "",
+                    t: t,
+                    lang: lang,
+                    onChange: function (nextVariant) { chooseModel(selectedOption, nextVariant); }
+                  })
+                : h("div", { className: "oc-key-hint oc-model-effort-empty" }, t("model.picker.variantMissing")))
+            : h("div", { className: "oc-key-hint oc-model-effort-empty" }, t("model.picker.selectFirst"))
         )
       )
     : null;
@@ -1354,12 +1270,12 @@ function MainPanel(props) {
     h("div", { className: "oc-header-left" },
       h("button", {
         type: "button",
-        className: ocCls("oc-icon-btn", sideOpen && "is-active"),
-        onClick: toggleSide,
-        title: t("header.sidebar"),
-        "aria-label": t("header.sidebar"),
-        "aria-pressed": sideOpen ? "true" : "false"
-      }, ocIcon("panel", 16)),
+        className: "oc-icon-btn",
+        onClick: function () { startNewChat(); },
+        title: t("side.new"),
+        "aria-label": t("side.new"),
+        "data-oc-new-chat": "1"
+      }, ocIcon("plus", 16)),
       h("div", { className: "oc-brand" },
         h("span", { className: "oc-brand-mark", "aria-hidden": "true" }, ocIcon("chat", 15)),
         h("span", { className: "oc-brand-name" }, t("brand.name"))
@@ -1394,7 +1310,7 @@ function MainPanel(props) {
       )
     ),
     h("div", { className: "oc-header-right" },
-      h("div", { className: "oc-anchor", ref: modelAnchorRef },
+      activeId ? h("div", { className: "oc-anchor", ref: modelAnchorRef },
         h("button", {
           type: "button",
           className: "oc-model-btn",
@@ -1415,7 +1331,7 @@ function MainPanel(props) {
           ocIcon("chevronDown", 12)
         ),
         modelPopover
-      ),
+      ) : null,
       h("div", { className: "oc-anchor", ref: keysAnchorRef },
         h("button", {
           type: "button",
@@ -1438,213 +1354,6 @@ function MainPanel(props) {
         title: t("header.refreshTitle"),
         "aria-label": t("header.refresh")
       }, ocIcon("refresh", 16, refreshing ? "oc-spin" : ""))
-    )
-  );
-
-  // ----- sidebar -----
-  var query = String(search || "").trim();
-  var q = query.toLowerCase();
-  var scopeDir = currentDir || displayDir || "";
-  var filtered = [];
-  for (var si = 0; si < sessions.length; si++) {
-    var srow = sessions[si];
-    if (!srow) continue;
-    if (scope === "dir" && scopeDir && !ocSameDir(srow.directory || "", scopeDir)) continue;
-    if (q) {
-      var hay = ((srow.title || "") + " " + (srow.directory || "") + " " + (srow.id || "")).toLowerCase();
-      if (hay.indexOf(q) < 0) continue;
-    }
-    filtered.push(srow);
-  }
-  var dirSessionCount = 0;
-  for (var sci = 0; sci < sessions.length; sci++) {
-    if (sessions[sci] && scopeDir && ocSameDir(sessions[sci].directory || "", scopeDir)) dirSessionCount++;
-  }
-
-  function renderSessionRow(row) {
-    var isActive = activeId === row.id;
-    var isRenaming = renamingId === row.id;
-    var isDeleting = deletingId === row.id;
-    var title = row.title || t("side.untitled");
-    var dirShort = row.directory ? (ocBasename(row.directory) || row.directory) : "";
-    var stamp = ocRelativeTime(row.updated || row.created, lang, t);
-    var body;
-    if (isRenaming) {
-      body = h("div", { className: "oc-session-rename" },
-        h("input", {
-          className: "oc-input oc-session-rename-input",
-          value: renameDraft,
-          autoFocus: true,
-          placeholder: t("side.renamePlaceholder"),
-          "aria-label": t("side.renamePlaceholder"),
-          onChange: function (event) { setRenameDraft(event.target.value); },
-          onKeyDown: function (event) {
-            if (event.key === "Enter") { event.preventDefault(); saveRename(row); }
-            else if (event.key === "Escape") { event.stopPropagation(); setRenamingId(null); setRenameDraft(""); }
-          }
-        }),
-        h("div", { className: "oc-session-rename-actions" },
-          h("button", { type: "button", className: "oc-btn oc-btn-primary oc-btn-sm", onClick: function () { saveRename(row); } }, h("span", null, t("side.renameSave"))),
-          h("button", { type: "button", className: "oc-btn oc-btn-ghost oc-btn-sm", onClick: function () { setRenamingId(null); setRenameDraft(""); } }, h("span", null, t("side.renameCancel")))
-        )
-      );
-    } else {
-      body = h(React.Fragment, null,
-        h("button", { type: "button", className: "oc-session-main", onClick: function () { selectSession(row); }, title: title },
-          h("span", { className: "oc-session-title-row" },
-            h("span", { className: "oc-session-title" }, title),
-            row.busy ? h("span", { className: "oc-session-busy", title: t("side.busy"), "aria-label": t("side.busy") }) : null
-          ),
-          h("span", { className: "oc-session-meta" },
-            dirShort ? h("span", { className: "oc-session-dir", title: row.directory || "" }, dirShort) : null,
-            dirShort && stamp ? h("span", { className: "oc-session-dot" }, "·") : null,
-            stamp ? h("span", null, stamp) : null
-          )
-        ),
-        isDeleting
-          ? h("div", { className: "oc-session-confirm" },
-              h("span", { className: "oc-session-confirm-text" }, t("side.deleteConfirm")),
-              h("button", { type: "button", className: "oc-btn oc-btn-danger oc-btn-sm", onClick: function () { deleteRow(row); } }, h("span", null, t("side.deleteYes"))),
-              h("button", { type: "button", className: "oc-btn oc-btn-ghost oc-btn-sm", onClick: function () { setDeletingId(null); } }, h("span", null, t("side.deleteNo")))
-            )
-          : h("div", { className: "oc-session-actions" },
-              h("button", {
-                type: "button", className: "oc-icon-btn oc-icon-btn-xs", title: t("side.rename"), "aria-label": t("side.rename"),
-                onClick: function (event) { if (event) event.stopPropagation(); setDeletingId(null); setRenamingId(row.id); setRenameDraft(row.title || ""); }
-              }, ocIcon("edit", 13)),
-              h("button", {
-                type: "button", className: "oc-icon-btn oc-icon-btn-xs", title: t("side.delete"), "aria-label": t("side.delete"),
-                onClick: function (event) { if (event) event.stopPropagation(); setRenamingId(null); setDeletingId(row.id); }
-              }, ocIcon("trash", 13))
-            )
-      );
-    }
-    return h("div", {
-      key: row.id,
-      className: ocCls("oc-session", isActive && "is-active", row.busy && "is-busy"),
-      role: "listitem"
-    }, body);
-  }
-
-  var sideSkeleton = [];
-  for (var sk = 0; sk < 4; sk++) {
-    sideSkeleton.push(h("div", { key: "sk" + sk, className: "oc-side-skeleton" },
-      h("div", { className: "oc-side-skel-line", style: { width: (70 - sk * 8) + "%" } }),
-      h("div", { className: "oc-side-skel-line", style: { width: (44 + sk * 5) + "%", opacity: 0.6 } })
-    ));
-  }
-
-  var newTitlePopover = newTitleOpen
-    ? h("div", { className: "oc-pop oc-newtitle-pop", role: "dialog", "aria-label": t("side.newTitle") },
-        h("div", { className: "oc-newtitle-title" }, t("side.newTitle")),
-        h("input", {
-          className: "oc-input oc-newtitle-input",
-          value: newTitle,
-          placeholder: t("side.newTitlePlaceholder"),
-          autoFocus: true,
-          "aria-label": t("side.newTitlePlaceholder"),
-          onChange: function (event) { setNewTitle(event.target.value); },
-          onKeyDown: function (event) {
-            if (event.key === "Enter") { event.preventDefault(); createWithTitle(); }
-            else if (event.key === "Escape") { event.stopPropagation(); dismissNewTitle(); }
-          }
-        }),
-        h("div", { className: "oc-newtitle-actions" },
-          h("button", { type: "button", className: "oc-btn oc-btn-primary oc-btn-sm", onClick: createWithTitle }, h("span", null, t("side.newCreate"))),
-          h("button", { type: "button", className: "oc-btn oc-btn-ghost oc-btn-sm", onClick: dismissNewTitle }, h("span", null, t("side.newCancel")))
-        )
-      )
-    : null;
-
-  var sidebar = h("aside", { className: ocCls("oc-sidebar", sideOpen && "is-open"), "aria-label": t("side.sessions") },
-    h("div", { className: "oc-side-new-wrap", ref: newTitleRef },
-      h("div", { className: "oc-side-new-row" },
-        h("button", {
-          type: "button",
-          className: "oc-btn oc-btn-primary oc-side-new-main",
-          onClick: function () { startNewChat(); }
-        }, ocIcon("plus", 15), h("span", null, t("side.new"))),
-        h("button", {
-          type: "button",
-          className: "oc-btn oc-btn-primary oc-btn-icon oc-side-new-more",
-          title: t("side.newTitle"),
-          "aria-label": t("side.newTitle"),
-          "aria-expanded": newTitleOpen ? "true" : "false",
-          onClick: function () { if (newTitleOpen) dismissNewTitle(); else { setNewTitleOpen(true); setNewTitle(""); } }
-        }, ocIcon("chevronDown", 13))
-      ),
-      newTitlePopover
-    ),
-    h("div", { className: "oc-side-search" },
-      ocIcon("search", 14),
-      h("input", {
-        className: "oc-side-search-input",
-        value: search,
-        placeholder: t("side.search"),
-        "aria-label": t("side.search"),
-        spellCheck: false,
-        onChange: function (event) { setSearch(event.target.value); },
-        onKeyDown: function (event) { if (event.key === "Escape") { event.stopPropagation(); if (search) setSearch(""); } }
-      }),
-      search
-        ? h("button", { type: "button", className: "oc-icon-btn oc-icon-btn-xs", title: t("side.searchClear"), "aria-label": t("side.searchClear"), onClick: function () { setSearch(""); } }, ocIcon("x", 12))
-        : null
-    ),
-    h("div", { className: "oc-side-scope", role: "tablist", "aria-label": t("side.sessions") },
-      h("button", {
-        type: "button", role: "tab", "aria-selected": scope === "all" ? "true" : "false",
-        className: ocCls("oc-scope-btn", scope === "all" && "is-active"),
-        "data-oc-scope": "all", title: t("side.scope.allTitle"),
-        onClick: function () { setScope("all"); }
-      }, h("span", null, t("side.scope.all")), h("span", { className: "oc-scope-count" }, String(sessions.length))),
-      h("button", {
-        type: "button", role: "tab", "aria-selected": scope === "dir" ? "true" : "false",
-        className: ocCls("oc-scope-btn", scope === "dir" && "is-active"),
-        "data-oc-scope": "dir", title: t("side.scope.dirTitle", { dir: scopeDir || "" }),
-        onClick: function () { setScope("dir"); }
-      }, h("span", null, t("side.scope.dir")), h("span", { className: "oc-scope-count" }, String(dirSessionCount)))
-    ),
-    h("div", { className: "oc-side-head" },
-      h("span", { className: "oc-side-title" }, t("side.sessions")),
-      filtered.length !== sessions.length || scope !== "all"
-        ? h("span", { className: "oc-side-count" }, String(filtered.length) + " / " + String(sessions.length))
-        : (sessions.length ? h("span", { className: "oc-side-count" }, String(sessions.length)) : null)
-    ),
-    h("div", { className: "oc-side-list", role: "list" },
-      phase === "loading" || (phase === "ready" && sessionsLoading && !sessions.length) ? sideSkeleton : null,
-      sessionsError && !sessions.length && phase === "ready"
-        ? h("div", { className: "oc-side-pad" }, h(OcErrorBlock, {
-            text: t("chat.refreshFailed", { message: sessionsError }),
-            onRetry: refreshSessions,
-            retryLabel: t("chat.retry"),
-            t: t
-          }))
-        : null,
-      phase === "ready" && !sessions.length && !sessionsLoading && !sessionsError
-        ? h("div", { className: "oc-side-empty" }, t("side.empty"))
-        : null,
-      phase === "ready" && sessions.length > 0 && !filtered.length
-        ? h("div", { className: "oc-side-empty" }, q
-            ? t("side.noMatch", { query: query })
-            : (scope === "dir" ? t("side.scope.emptyDir", { dir: scopeDir || "" }) : t("side.empty")))
-        : null,
-      filtered.map(renderSessionRow)
-    ),
-    h("div", { className: "oc-side-foot" },
-      serverReady
-        ? h("span", { className: "oc-side-foot-item" },
-            ocIcon("server", 12),
-            h("span", null, "v" + (server && server.version ? server.version : "?") + (server && server.port ? " · :" + server.port : ""))
-          )
-        : h("span", { className: "oc-side-foot-item" }, ocIcon("server", 12), h("span", null, t("status." + serverStateKey))),
-      h("span", {
-        className: ocCls("oc-live-pill", live && serverReady && "is-live"),
-        "data-oc-live": live && serverReady ? "1" : "0",
-        title: live && serverReady ? t("chat.live.titleConnected") : t("chat.live.titlePolling")
-      },
-        h("span", { className: "oc-live-dot" }),
-        h("span", null, live && serverReady ? t("chat.live.connected") : t("chat.live.polling"))
-      )
     )
   );
 
@@ -1901,9 +1610,9 @@ function MainPanel(props) {
     composer
   );
 
-  return h("div", { className: ocCls("oc-root", sideOpen && "is-side-open") },
+  return h("div", { className: "oc-root" },
     header,
-    h("div", { className: "oc-body" }, sidebar, h("main", { className: "oc-main" }, chatPane)),
+    h("div", { className: "oc-body" }, h("main", { className: "oc-main" }, chatPane)),
     h(OcToast, { toast: toast, onDismiss: function () { setToast(null); }, t: t })
   );
 }
@@ -1972,24 +1681,12 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-model-group{display:flex;flex-direction:column}
 .oc-model-item{gap:7px}
 .oc-model-item .oc-icon{color:var(--oc-brand);flex:none}
-.oc-model-item.is-preferred .oc-pop-item-main{font-weight:600}
-.oc-chip-preferred{background:rgba(122,92,255,.1);color:#6d4fe0;border-color:rgba(122,92,255,.28)}
 .oc-chip-variant{background:var(--oc-bg-3);color:var(--oc-text-2);border-color:transparent}
 .oc-model-btn-variant{font-size:10.5px;color:var(--oc-text-3);background:var(--oc-bg-3);border-radius:999px;padding:1px 6px;flex:none;white-space:nowrap}
 .oc-model-note{font-size:11px;color:var(--oc-text-3);padding:7px 10px 3px;border-top:0.5px solid var(--oc-border);margin-top:3px;line-height:1.45}
 .oc-model-effort{padding:2px 0 0;outline:none}
 .oc-model-effort-hint{padding:2px 12px 4px}
 .oc-model-effort-empty{padding:2px 10px 4px}
-.oc-side-scope{display:flex;gap:4px;margin:0 10px 6px;padding:2px;border-radius:9px;background:var(--oc-bg-3);flex:none}
-.oc-scope-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:24px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:var(--oc-text-2);font-family:inherit;font-size:11.5px;font-weight:500;cursor:pointer;white-space:nowrap;min-width:0}
-.oc-scope-btn:hover{color:var(--oc-text)}
-.oc-scope-btn.is-active{background:var(--oc-bg-1);color:var(--oc-text);box-shadow:0 1px 2px rgba(15,23,42,.1)}
-.oc-scope-count{font-size:10px;color:var(--oc-text-3);font-variant-numeric:tabular-nums}
-.oc-side-hint{padding:2px 8px 6px;font-size:10.5px;line-height:1.45;color:var(--oc-text-3)}
-.oc-live-pill{display:inline-flex;align-items:center;gap:4px;font-family:var(--oc-mono);font-size:10.5px;color:var(--oc-text-3);flex:none}
-.oc-live-dot{width:6px;height:6px;border-radius:50%;background:var(--oc-text-3)}
-.oc-live-pill.is-live{color:var(--oc-ok)}
-.oc-live-pill.is-live .oc-live-dot{background:var(--oc-ok);box-shadow:0 0 0 3px rgba(46,158,91,.16)}
 .oc-viewtabs{display:flex;align-items:center;gap:4px;padding:6px 14px 0;flex:none;border-bottom:0.5px solid var(--oc-border);background:var(--oc-bg)}
 .oc-viewtab{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--oc-text-2);font-family:inherit;font-size:12.5px;font-weight:500;cursor:pointer}
 .oc-viewtab:hover{color:var(--oc-text)}
@@ -1998,54 +1695,13 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-keys-pop{width:404px;max-width:calc(100vw - 28px);padding:0}
 .oc-keys-pop-body{padding:12px;max-height:min(540px,68vh);overflow:auto}
 .oc-body{flex:1;min-height:0;display:flex;position:relative}
-.oc-sidebar{display:none;width:264px;flex:none;flex-direction:column;border-right:0.5px solid var(--oc-border);background:var(--oc-bg-2);min-height:0;min-width:0}
-.oc-root.is-side-open .oc-sidebar{display:flex}
-.oc-side-new-wrap{position:relative;padding:10px 10px 6px}
-.oc-side-new-row{display:flex;gap:0}
-.oc-side-new-main{flex:1;height:34px;border-radius:9px 0 0 9px;font-size:13px;min-width:0}
-.oc-side-new-more{width:30px;height:34px;border-radius:0 9px 9px 0;border-left:0.5px solid rgba(255,255,255,.28);padding:0}
-.oc-newtitle-pop{left:10px;right:10px;top:calc(100% - 2px);min-width:0;padding:10px;display:flex;flex-direction:column;gap:8px;z-index:70}
-.oc-newtitle-title{font-size:12px;font-weight:600;color:var(--oc-text-2)}
-.oc-newtitle-input{width:100%}
-.oc-newtitle-actions{display:flex;gap:6px;justify-content:flex-end}
-.oc-side-search{display:flex;align-items:center;gap:6px;margin:2px 10px 6px;padding:0 6px 0 9px;height:30px;border-radius:8px;border:0.5px solid var(--oc-border);background:var(--oc-bg-1);color:var(--oc-text-3);flex:none}
-.oc-side-search:focus-within{border-color:var(--oc-brand);box-shadow:0 0 0 2px rgba(65,118,230,.14)}
-.oc-side-search-input{flex:1;min-width:0;border:0;background:transparent;color:var(--oc-text);font-family:inherit;font-size:12.5px;outline:none;padding:0}
-.oc-side-search-input::placeholder{color:var(--oc-text-3)}
-.oc-side-head{display:flex;align-items:center;gap:6px;padding:6px 14px 4px;flex:none}
-.oc-side-title{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--oc-text-3)}
-.oc-side-count{font-size:10.5px;color:var(--oc-text-3);background:var(--oc-bg-3);border-radius:999px;padding:1px 6px;font-variant-numeric:tabular-nums}
-.oc-side-list{flex:1;min-height:0;overflow-y:auto;padding:2px 6px 8px;display:flex;flex-direction:column;gap:1px}
-.oc-session{position:relative;border-radius:9px;display:flex;flex-direction:column;transition:background .12s ease}
-.oc-session:hover{background:var(--oc-hover)}
-.oc-session.is-active{background:var(--oc-bg-1);box-shadow:0 0 0 0.5px var(--oc-border-2),0 1px 3px rgba(15,23,42,.06)}
-.oc-session-main{display:flex;flex-direction:column;gap:3px;width:100%;padding:8px 10px;border:0;background:transparent;text-align:left;cursor:pointer;font-family:inherit;color:var(--oc-text);border-radius:9px;min-width:0}
-.oc-session-title-row{display:flex;align-items:center;gap:6px;min-width:0;padding-right:40px}
-.oc-session-title{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
-.oc-session.is-active .oc-session-title{font-weight:600}
-.oc-session-busy{width:7px;height:7px;border-radius:50%;background:var(--oc-brand);flex:none;box-shadow:0 0 0 3px rgba(65,118,230,.16);animation:oc-pulse 1.2s ease-in-out infinite}
-.oc-session-meta{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--oc-text-3);min-width:0;padding-right:40px;white-space:nowrap}
-.oc-session-dir{overflow:hidden;text-overflow:ellipsis;font-family:var(--oc-mono);font-size:10.5px;min-width:0;flex:0 1 auto}
-.oc-session-dot{opacity:.6}
-.oc-session-actions{position:absolute;top:50%;right:5px;transform:translateY(-50%);display:flex;gap:1px;opacity:0;transition:opacity .12s ease;background:var(--oc-bg-1);border:0.5px solid var(--oc-border);box-shadow:0 1px 4px rgba(15,23,42,.08);padding:1px;border-radius:8px}
-.oc-session:hover .oc-session-actions,.oc-session:focus-within .oc-session-actions{opacity:1}
 .oc-icon-btn-xs{width:24px;height:24px;border-radius:6px}
-.oc-session-rename{padding:7px 8px;display:flex;flex-direction:column;gap:6px}
-.oc-session-rename-input{height:28px;font-size:12.5px;width:100%}
-.oc-session-rename-actions{display:flex;gap:5px;justify-content:flex-end}
-.oc-session-confirm{padding:4px 10px 8px;display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-.oc-session-confirm-text{font-size:11.5px;color:var(--oc-text-2);margin-right:auto}
-.oc-side-empty{padding:26px 16px;text-align:center;color:var(--oc-text-3);font-size:12px;line-height:1.55}
-.oc-side-empty-title{font-size:13px;font-weight:600;color:var(--oc-text-2);margin-bottom:3px}
-.oc-side-pad{padding:6px 4px}
-.oc-side-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 14px;border-top:0.5px solid var(--oc-border);font-size:11px;color:var(--oc-text-3);font-family:var(--oc-mono);white-space:nowrap;min-height:31px}
-.oc-side-foot-item{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .oc-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--oc-bg);position:relative}
 .oc-chat{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 .oc-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-scrollbar-bg-l2,rgba(15,23,42,.18)) transparent}
-.oc-scroll::-webkit-scrollbar,.oc-side-list::-webkit-scrollbar,.oc-model-list::-webkit-scrollbar,.oc-keys-pop-body::-webkit-scrollbar,.oc-reasoning-body::-webkit-scrollbar,.oc-tool-pre::-webkit-scrollbar,.oc-dir-recent::-webkit-scrollbar,.oc-server-error::-webkit-scrollbar{width:8px;height:8px}
-.oc-scroll::-webkit-scrollbar-thumb,.oc-side-list::-webkit-scrollbar-thumb,.oc-model-list::-webkit-scrollbar-thumb,.oc-keys-pop-body::-webkit-scrollbar-thumb,.oc-reasoning-body::-webkit-scrollbar-thumb,.oc-tool-pre::-webkit-scrollbar-thumb,.oc-dir-recent::-webkit-scrollbar-thumb,.oc-server-error::-webkit-scrollbar-thumb{background:var(--dsw-alias-scrollbar-bg-l2,rgba(15,23,42,.18));border-radius:8px}
-.oc-scroll::-webkit-scrollbar-thumb:hover,.oc-side-list::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-scrollbar-hover-l2,rgba(15,23,42,.28))}
+.oc-scroll::-webkit-scrollbar,.oc-model-list::-webkit-scrollbar,.oc-keys-pop-body::-webkit-scrollbar,.oc-reasoning-body::-webkit-scrollbar,.oc-tool-pre::-webkit-scrollbar,.oc-dir-recent::-webkit-scrollbar,.oc-server-error::-webkit-scrollbar{width:8px;height:8px}
+.oc-scroll::-webkit-scrollbar-thumb,.oc-model-list::-webkit-scrollbar-thumb,.oc-keys-pop-body::-webkit-scrollbar-thumb,.oc-reasoning-body::-webkit-scrollbar-thumb,.oc-tool-pre::-webkit-scrollbar-thumb,.oc-dir-recent::-webkit-scrollbar-thumb,.oc-server-error::-webkit-scrollbar-thumb{background:var(--dsw-alias-scrollbar-bg-l2,rgba(15,23,42,.18));border-radius:8px}
+.oc-scroll::-webkit-scrollbar-thumb:hover,rgba(15,23,42,.28))}
 .oc-scroll-inner{max-width:860px;margin:0 auto;padding:18px 24px 26px;min-height:100%;display:flex;flex-direction:column}
 .oc-center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px 0}
 .oc-day{display:flex;justify-content:center;padding:10px 0 2px}
@@ -2075,8 +1731,6 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-skel-bubble{width:46%;height:40px;border-radius:14px 14px 4px 14px}
 .oc-skeleton-caption{display:flex;align-items:center;justify-content:center;gap:8px;font-size:12.5px;color:var(--oc-text-3)}
 @keyframes oc-skel-pulse{0%,100%{opacity:1}50%{opacity:.45}}
-.oc-side-skeleton{padding:10px 12px;display:flex;flex-direction:column;gap:5px}
-.oc-side-skel-line{height:10px;border-radius:6px;background:var(--oc-bg-1);animation:oc-skel-pulse 1.4s ease-in-out infinite}
 .oc-composer-wrap{padding:0 24px 14px;flex:none}
 .oc-composer{max-width:860px;margin:0 auto;background:var(--oc-bg-1);border:0.5px solid var(--oc-border-2);border-radius:14px;padding:10px 12px 8px;box-shadow:0 2px 10px rgba(15,23,42,.05);transition:border-color .15s ease,box-shadow .15s ease}
 .oc-composer:focus-within{border-color:var(--oc-brand);box-shadow:0 0 0 3px rgba(65,118,230,.14),0 2px 10px rgba(15,23,42,.05)}
@@ -2095,7 +1749,6 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-keys-btn-label{white-space:nowrap}
 @media (max-width: 900px){.oc-keys-btn-label{display:none}}
 @media (max-width: 760px){
-  .oc-sidebar{position:absolute;left:0;top:0;bottom:0;z-index:45;width:min(84%,280px);box-shadow:10px 0 28px rgba(15,23,42,.2)}
   .oc-scroll-inner{padding:14px 14px 20px}
   .oc-composer-wrap{padding:0 10px 10px}
   .oc-jump-btn{right:12px}
@@ -2121,7 +1774,6 @@ html[data-fullscreen] .oc-root{padding-top:0}
   --oc-bg-1:var(--dsw-specific-input-major,var(--dsw-alias-bg-layer-1,#fff));
   --oc-bg-2:var(--dsw-alias-bg-module-platform,#f5f6f7);
   --oc-bg-3:var(--dsw-alias-bg-module-platform,#f1f3f5);
-  --oc-sidebar-bg:var(--dsw-specific-sidebar-fill,var(--dsw-alias-bg-module-platform,#f9fafb));
   --oc-bubble:var(--dsw-specific-bubble,#edf3fe);
   --oc-menu-bg:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-1,#fff));
   --oc-border:var(--dsw-alias-border-l1,rgba(0,0,0,.04));
@@ -2203,43 +1855,6 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-btn-ghost:hover{color:var(--oc-text);background:var(--oc-hover)}
 .oc-btn-danger{color:var(--oc-err);border:.5px solid transparent;background:transparent}
 .oc-btn-danger:hover{background:var(--dsw-alias-interactive-bg-hover-danger,rgba(236,19,19,.08))}
-
-/* Sidebar (DSH sidebar shell) */
-.oc-sidebar{width:260px;background:var(--oc-sidebar-bg);border-right:.5px solid var(--oc-border-3)}
-.oc-side-new-wrap{padding:12px 12px 8px}
-.oc-side-new-main{height:36px;border-radius:var(--oc-radius) 0 0 var(--oc-radius);font-size:14px;font-weight:500}
-.oc-side-new-more{width:34px;height:36px;border-radius:0 var(--oc-radius) var(--oc-radius) 0;border-left:.5px solid rgba(255,255,255,.22)}
-.oc-side-search{height:32px;margin:0 12px 8px;padding:0 8px;gap:6px;border:.5px solid transparent;border-radius:var(--oc-radius-sm);background:var(--oc-bg-2);color:var(--oc-text-3)}
-.oc-side-search:focus-within{border-color:var(--oc-border-2);box-shadow:none;background:var(--oc-bg-1)}
-.oc-side-search-input{font-size:13px;line-height:20px}
-.oc-side-scope{margin:0 12px 8px;padding:2px;gap:2px;border-radius:var(--oc-radius-sm);background:var(--oc-bg-2)}
-.oc-scope-btn{height:26px;padding:0 6px;gap:5px;border-radius:6px;font-size:12px;line-height:18px;font-weight:400;color:var(--oc-text-3)}
-.oc-scope-btn:hover{color:var(--oc-text-2)}
-.oc-scope-btn.is-active{background:var(--oc-bg-1);color:var(--oc-text);box-shadow:0 0 0 .5px var(--oc-border-2)}
-.oc-scope-count{font-size:11px;color:var(--oc-caption)}
-.oc-side-head{padding:6px 16px 4px}
-.oc-side-title{font-size:12px;line-height:18px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--oc-text-3)}
-.oc-side-count{font-size:12px;line-height:18px;background:transparent;padding:0;border-radius:0;color:var(--oc-caption)}
-.oc-side-list{padding:2px 8px 8px;gap:1px}
-.oc-session{border-radius:var(--oc-radius-sm)}
-.oc-session:hover{background:var(--oc-hover)}
-.oc-session.is-active{background:var(--dsw-specific-sidebar-nav-item-active,var(--dsw-alias-button-ghost-active-fill,var(--oc-bg-2)));box-shadow:none}
-.oc-session-main{padding:8px 10px;gap:2px;border-radius:var(--oc-radius-sm)}
-.oc-session-title-row{padding-right:34px}
-.oc-session-title{font-size:13px;line-height:20px;font-weight:400;color:var(--oc-text)}
-.oc-session.is-active .oc-session-title{font-weight:500}
-.oc-session-meta{font-size:12px;line-height:18px;gap:5px;padding-right:34px;color:var(--oc-text-3)}
-.oc-session-dir{font-family:var(--oc-font);font-size:12px;color:var(--oc-text-3)}
-.oc-session-busy{width:6px;height:6px;background:var(--oc-brand);box-shadow:none;animation:oc-pulse 1.4s ease-in-out infinite}
-.oc-session-actions{right:6px;border:.5px solid var(--oc-border-2);border-radius:var(--oc-radius-sm);background:var(--oc-bg-1);box-shadow:none}
-.oc-session-rename{padding:6px 8px}
-.oc-session-rename-input{height:28px;font-size:13px}
-.oc-side-empty{padding:24px 12px;font-size:12px;line-height:18px;color:var(--oc-text-3)}
-.oc-side-foot{padding:8px 14px;gap:8px;min-height:34px;border-top:.5px solid var(--oc-border-2);font-family:var(--oc-font);font-size:12px;line-height:18px;color:var(--oc-text-3)}
-.oc-live-pill{font-family:var(--oc-font);font-size:12px;line-height:18px;color:var(--oc-text-3);gap:5px}
-.oc-live-dot{width:6px;height:6px;background:var(--oc-caption)}
-.oc-live-pill.is-live{color:var(--oc-text-3)}
-.oc-live-pill.is-live .oc-live-dot{background:var(--oc-ok);box-shadow:none}
 
 /* Main column + tabs */
 .oc-main{background:var(--oc-bg)}
@@ -2347,7 +1962,6 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-model-empty{padding:8px 10px}
 .oc-model-item{gap:7px}
 .oc-chip{height:20px;padding:0 7px;border:0;border-radius:999px;font-size:11px;line-height:18px;font-weight:400;background:var(--oc-hover);color:var(--oc-text-2)}
-.oc-chip-preferred{background:var(--dsw-alias-state-business-tertiary,rgba(65,118,230,.12));color:var(--oc-brand)}
 .oc-chip-variant{background:var(--oc-hover);color:var(--oc-text-3)}
 .oc-model-effort{padding:2px 0 0}
 .oc-model-effort-empty{padding:4px 10px}
@@ -2449,7 +2063,6 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-toast-x:hover{background:rgba(255,255,255,.14);color:inherit}
 
 @media (max-width: 760px){
-  .oc-sidebar{width:min(84%,280px);box-shadow:var(--oc-elev-prominent)}
   .oc-scroll-inner{padding:14px 14px 20px}
   .oc-composer-wrap{padding:0 10px 10px}
   .oc-header{height:48px;padding:0 8px 0 6px;gap:6px}

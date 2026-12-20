@@ -428,8 +428,13 @@ test('global session listing (all:true) and live event long-poll work against a 
   let sid = null
   try {
     const boot = await service.bootstrap({ directory: runtime.work })
-    assert.equal(boot.preferredModel, null, 'isolated catalog has no deepseek/deepseek-flash; must not pick a look-alike')
-    assert.deepEqual(boot.preferredModelSpec.variants, ['none', 'low', 'high', 'max'])
+    assert.equal('preferredModel' in boot, false, 'bootstrap must not inject a preferred model')
+    assert.equal('preferredModelSpec' in boot, false)
+    assert.equal('defaultModel' in boot, false)
+    assert.equal(boot.opencodeConfig.model, null)
+    assert.ok(Array.isArray(boot.opencodeConfig.files))
+    assert.equal('defaultModel' in boot.opencodeConfig, false)
+    for (const file of boot.opencodeConfig.files) assert.equal('defaultModel' in file, false)
     const created = await service.createSession({ directory: runtime.work, title: 'global list integration' })
     sid = created.session.id
     assert.equal(created.session.archived, false)

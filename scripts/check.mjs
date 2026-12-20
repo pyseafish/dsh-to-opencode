@@ -44,8 +44,8 @@ if (existsSync(join(root, 'cordis.patch.yml'))) {
 
 // 3. required files
 const required = [
-  'lib/index.js', 'lib/service.js', 'lib/server-manager.js', 'lib/opencode.js', 'lib/events.js', 'lib/keys.js', 'lib/settings.js', 'lib/util.js',
-  'src/client/prelude.js', 'src/client/i18n.js', 'src/client/api.js', 'src/client/ui.js', 'src/client/main-panel.js', 'src/client/settings-page.js', 'src/client/index.js',
+  'lib/index.js', 'lib/service.js', 'lib/server-manager.js', 'lib/opencode.js', 'lib/events.js', 'lib/keys.js', 'lib/settings.js', 'lib/util.js', 'lib/dshgo.js',
+  'src/client/prelude.js', 'src/client/i18n.js', 'src/client/api.js', 'src/client/ui.js', 'src/client/sidebar-nav.js', 'src/client/main-panel.js', 'src/client/settings-page.js', 'src/client/index.js',
   'lib/client.js', 'scripts/build-client.mjs', 'scripts/install-profile.ps1', 'scripts/smoke-opencode.mjs', 'scripts/configure-remote.mjs',
   'docs/ARCHITECTURE.md', 'docs/CONTRACT.md', 'README.md', 'README.zh.md', 'vendor/yaml/dist/index.js',
 ];
@@ -55,7 +55,7 @@ for (const rel of required) {
 }
 
 // 4. syntax check host modules (node --check)
-for (const rel of ['lib/index.js', 'lib/service.js', 'lib/server-manager.js', 'lib/opencode.js', 'lib/events.js', 'lib/keys.js', 'lib/settings.js', 'lib/util.js', 'scripts/build-client.mjs', 'scripts/smoke-opencode.mjs', 'scripts/configure-remote.mjs']) {
+for (const rel of ['lib/index.js', 'lib/service.js', 'lib/server-manager.js', 'lib/opencode.js', 'lib/events.js', 'lib/keys.js', 'lib/settings.js', 'lib/util.js', 'lib/dshgo.js', 'scripts/build-client.mjs', 'scripts/smoke-opencode.mjs', 'scripts/configure-remote.mjs']) {
   if (!existsSync(join(root, rel))) continue;
   const r = spawnSync(process.execPath, ['--check', join(root, rel)], { encoding: 'utf8' });
   if (r.status === 0) ok('syntax ' + rel);
@@ -78,17 +78,24 @@ if (existsSync(join(root, 'scripts/build-client.mjs'))) {
       ['name: "main"', 'main panel slot'],
       ['sidebar.panellist', 'sidebar entry slot'],
       ['settings.section', 'settings section slot'],
+      ['sidebar.footer.action', 'native DSH sidebar bridge slot'],
+      ['opencode-sidebar-source', 'sidebar source bridge id'],
+      ['data-oc-side-source', 'dsh / opencode source switcher'],
+      ['data-slot="sidebar.workspaces"', 'DSH sidebar workspaces region reuse'],
+      ['[data-oc-source="opencode"]', 'native sidebar hide rule for opencode source'],
+      ['data-oc-side-session', 'OpenCode session row in DSH sidebar'],
       ['@deepseek-ai/dsh-client-ui-primitives', 'DSH UI primitives bridge'],
       ['data-oc-dsh-markdown', 'DSH MarkdownText usage'],
       ['data-oc-dsh-terminal', 'DSH TerminalBlock usage'],
+      ['commandLine:', 'TerminalBlock labels object'],
       ['data-oc-effort-slider', 'reasoning effort slider'],
       ['data-oc-context-insights', 'Context Insights view'],
       ['data-oc-model-trigger', 'DSH-style model menu trigger'],
       ['ocApiEvents', 'live event long-poll client'],
-      ['data-oc-scope', 'all/directory session scope toggle'],
       ['--dsw-specific-input-major', 'DSH composer surface token'],
       ['--dsw-specific-bubble', 'DSH user bubble token'],
-      ['--dsw-specific-sidebar-fill', 'DSH sidebar fill token'],
+      ['--dsh-sidebar-inline-padding', 'DSH sidebar layout variable'],
+      ['--dsw-alias-interactive-bg-hover', 'DSH sidebar row hover token'],
       ['--dsw-radius-panel', 'DSH panel radius token'],
       ['--dsw-alias-button-primary-fill', 'DSH primary button token'],
       ['var(--oc-focus)', 'DSH focus ring'],
@@ -101,6 +108,15 @@ if (existsSync(join(root, 'scripts/build-client.mjs'))) {
     for (const needle of bannedCopy) {
       if (after.includes(needle)) fail('bundle copy cleanup', 'found filler copy: ' + needle);
       else ok('bundle copy clean (' + needle + ')');
+    }
+    const bannedModelLogic = ['OC_PREFERRED_MODEL', 'preferredModel', 'pickPreferredModel', 'ocDefaultVariantForOption', 'ocIsPreferredOption', 'defaultModelState', 'chosenModel'];
+    for (const needle of bannedModelLogic) {
+      if (after.includes(needle)) fail('bundle default-model removal', 'found: ' + needle);
+      else ok('bundle default-model clean (' + needle + ')');
+    }
+    for (const needle of ['is-side-open', 'oc-side-new-wrap', 'data-oc-scope', 'oc-side-scope']) {
+      if (after.includes(needle)) fail('bundle internal sidebar removal', 'found: ' + needle);
+      else ok('bundle internal sidebar removed (' + needle + ')');
     }
     if (after.includes('sk-') && /sk-[A-Za-z0-9_-]{24,}/.test(after)) fail('bundle contains no API key literal');
     else ok('bundle contains no API key literal');

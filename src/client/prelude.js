@@ -25,24 +25,11 @@ function ocDshComponent(name) {
   return typeof component === "function" || (component && typeof component === "object" && component.$$typeof) ? component : null;
 }
 
-// Preferred model: the user's own API-key DeepSeek V4.1 Flash 1214 inside
-// OpenCode (deepseek/deepseek-flash), never minimax-cn's identically named
-// model and never OpenCode's raw default when it points elsewhere.
-const OC_PREFERRED_MODEL = {
-  providerID: "deepseek",
-  modelID: "deepseek-flash",
-  name: "DeepSeek V4.1 Flash 1214",
-  variants: ["none", "low", "high", "max"],
-  defaultVariant: "high"
-};
-
 const OPENCODE_NS = "opencode";
 const OC_NS = OPENCODE_NS;
 const OC_API_BASE = "/api/opencode";
 const OC_STYLE_CHUNKS = [];
 const OC_STORE_RECENTS = "opencode.recents";
-const OC_STORE_MODEL = "opencode.model";
-const OC_STORE_SIDE = "opencode.sidebar";
 
 // ---------- tiny helpers ----------
 
@@ -196,6 +183,7 @@ const OC_ICON_PATHS = {
   wrench: ["M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"],
   sparkle: ["M12 3l1.9 5.8L19.7 10.7l-5.8 1.9L12 18.4l-1.9-5.8L4.3 10.7l5.8-1.9z", "M19 3v3", "M17.5 4.5h3"],
   panel: ["M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M9 3v18"],
+  more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
   info: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 16v-4", "M12 8h.01"],
   arrowDown: ["M12 5v14", "M19 12l-7 7-7-7"],
   clock: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 6v6l4 2"],

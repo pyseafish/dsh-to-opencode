@@ -157,7 +157,6 @@ test('high-level methods hit the documented endpoints, methods, queries, and bod
     jsonResponse({ version: '2.2.5', pid: 7, urls: [], paths: {} }),                 // info
     jsonResponse({ data: [{ id: 'opencode', name: 'OpenCode' }] }),                  // providers
     jsonResponse({ data: [{ id: 'm1' }] }),                                          // models
-    jsonResponse({ data: { id: 'big-pickle', providerID: 'opencode' } }),            // defaultModel
     jsonResponse({ data: { ses_1: { type: 'running' } } }),                          // activeSessions
     jsonResponse({ data: [{ id: 'ses_1' }] }),                                       // listSessions
     jsonResponse({ data: { id: 'ses_1' } }),                                         // getSession
@@ -193,103 +192,98 @@ test('high-level methods hit the documented endpoints, methods, queries, and bod
   assert.deepEqual(await client.models(), [{ id: 'm1' }])
   assert.equal(calls[2].url, BASE + '/api/model')
 
-  assert.deepEqual(await client.defaultModel('C:\\work'), { id: 'big-pickle', providerID: 'opencode' })
-  assert.equal(new URL(calls[3].url).pathname, '/api/model/default')
-  assert.equal(queryOf(calls[3].url).get('location[directory]'), 'C:\\work')
-
   assert.deepEqual(await client.activeSessions(), { ses_1: { type: 'running' } })
-  assert.equal(calls[4].url, BASE + '/api/session/active')
+  assert.equal(calls[3].url, BASE + '/api/session/active')
 
   assert.deepEqual(await client.listSessions({ directory: 'C:\\work', limit: 5, order: 'asc' }), [{ id: 'ses_1' }])
-  assert.equal(new URL(calls[5].url).pathname, '/api/session')
-  assert.equal(queryOf(calls[5].url).get('directory'), 'C:\\work')
-  assert.equal(queryOf(calls[5].url).get('limit'), '5')
-  assert.equal(queryOf(calls[5].url).get('order'), 'asc')
+  assert.equal(new URL(calls[4].url).pathname, '/api/session')
+  assert.equal(queryOf(calls[4].url).get('directory'), 'C:\\work')
+  assert.equal(queryOf(calls[4].url).get('limit'), '5')
+  assert.equal(queryOf(calls[4].url).get('order'), 'asc')
 
   assert.deepEqual(await client.getSession('ses_1'), { id: 'ses_1' })
-  assert.equal(calls[6].url, BASE + '/api/session/ses_1')
+  assert.equal(calls[5].url, BASE + '/api/session/ses_1')
 
   assert.deepEqual(await client.createSession({ directory: 'C:\\work', title: 'Hello', model: { id: 'm1', providerID: 'opencode' } }), { id: 'ses_new' })
-  assert.equal(calls[7].method, 'POST')
-  assert.equal(calls[7].url, BASE + '/api/session')
-  assert.deepEqual(JSON.parse(calls[7].body), { location: { directory: 'C:\\work' }, title: 'Hello', model: { id: 'm1', providerID: 'opencode' } })
+  assert.equal(calls[6].method, 'POST')
+  assert.equal(calls[6].url, BASE + '/api/session')
+  assert.deepEqual(JSON.parse(calls[6].body), { location: { directory: 'C:\\work' }, title: 'Hello', model: { id: 'm1', providerID: 'opencode' } })
 
   assert.deepEqual(await client.createSession({ directory: 'D:\\work' }), { id: 'ses_new2' })
-  assert.deepEqual(JSON.parse(calls[8].body), { location: { directory: 'D:\\work' } })
+  assert.deepEqual(JSON.parse(calls[7].body), { location: { directory: 'D:\\work' } })
 
   assert.deepEqual(await client.messages('ses_1'), [{ type: 'user' }])
-  assert.equal(new URL(calls[9].url).pathname, '/api/session/ses_1/message')
-  assert.equal(queryOf(calls[9].url).get('order'), 'asc')
-  assert.equal(queryOf(calls[9].url).get('limit'), '200')
+  assert.equal(new URL(calls[8].url).pathname, '/api/session/ses_1/message')
+  assert.equal(queryOf(calls[8].url).get('order'), 'asc')
+  assert.equal(queryOf(calls[8].url).get('limit'), '200')
 
   await client.messages('ses_1', { order: 'desc', limit: 10, type: 'assistant' })
-  assert.equal(queryOf(calls[10].url).get('order'), 'desc')
-  assert.equal(queryOf(calls[10].url).get('limit'), '10')
-  assert.equal(queryOf(calls[10].url).get('type'), 'assistant')
+  assert.equal(queryOf(calls[9].url).get('order'), 'desc')
+  assert.equal(queryOf(calls[9].url).get('limit'), '10')
+  assert.equal(queryOf(calls[9].url).get('type'), 'assistant')
 
   await client.prompt('ses_1', 'hello there')
-  assert.equal(calls[11].method, 'POST')
-  assert.equal(calls[11].url, BASE + '/api/session/ses_1/prompt')
-  assert.deepEqual(JSON.parse(calls[11].body), { text: 'hello there' })
+  assert.equal(calls[10].method, 'POST')
+  assert.equal(calls[10].url, BASE + '/api/session/ses_1/prompt')
+  assert.deepEqual(JSON.parse(calls[10].body), { text: 'hello there' })
 
   await client.prompt('ses_1', 'again', { id: 'msg-1', resume: true })
-  assert.deepEqual(JSON.parse(calls[12].body), { text: 'again', id: 'msg-1', resume: true })
+  assert.deepEqual(JSON.parse(calls[11].body), { text: 'again', id: 'msg-1', resume: true })
 
   assert.equal(await client.interrupt('ses_1'), true)
-  assert.equal(calls[13].method, 'POST')
-  assert.equal(calls[13].url, BASE + '/api/session/ses_1/interrupt')
+  assert.equal(calls[12].method, 'POST')
+  assert.equal(calls[12].url, BASE + '/api/session/ses_1/interrupt')
   assert.equal(await client.interrupt('ses_1'), true, 'accepts data.interrupted')
   assert.equal(await client.interrupt('ses_1'), false)
 
   await client.setSessionModel('ses_1', { id: 'm1', providerID: 'opencode' })
-  assert.equal(calls[16].method, 'POST')
-  assert.equal(calls[16].url, BASE + '/api/session/ses_1/model')
-  assert.deepEqual(JSON.parse(calls[16].body), { model: { id: 'm1', providerID: 'opencode' } })
+  assert.equal(calls[15].method, 'POST')
+  assert.equal(calls[15].url, BASE + '/api/session/ses_1/model')
+  assert.deepEqual(JSON.parse(calls[15].body), { model: { id: 'm1', providerID: 'opencode' } })
 
   await client.renameSession('ses_1', 'New title')
-  assert.equal(calls[17].method, 'PATCH')
-  assert.equal(calls[17].url, BASE + '/api/session/ses_1')
-  assert.deepEqual(JSON.parse(calls[17].body), { title: 'New title' })
+  assert.equal(calls[16].method, 'PATCH')
+  assert.equal(calls[16].url, BASE + '/api/session/ses_1')
+  assert.deepEqual(JSON.parse(calls[16].body), { title: 'New title' })
 
   await client.deleteSession('ses_1')
-  assert.equal(calls[18].method, 'DELETE')
-  assert.equal(calls[18].url, BASE + '/api/session/ses_1')
+  assert.equal(calls[17].method, 'DELETE')
+  assert.equal(calls[17].url, BASE + '/api/session/ses_1')
 
   assert.deepEqual(await client.credentials(), [{ id: 'cred_1', integrationID: 'opencode' }])
-  assert.equal(calls[19].url, BASE + '/api/credential')
+  assert.equal(calls[18].url, BASE + '/api/credential')
 
   const created = await client.createCredential({ integrationID: 'opencode', label: 'L', value: { type: 'key', key: 'k' }, activate: true })
   assert.deepEqual(created, { id: 'cred_2' })
-  assert.equal(calls[20].method, 'POST')
-  assert.equal(calls[20].url, BASE + '/api/credential')
-  assert.deepEqual(JSON.parse(calls[20].body), { integrationID: 'opencode', label: 'L', value: { type: 'key', key: 'k' }, activate: true })
+  assert.equal(calls[19].method, 'POST')
+  assert.equal(calls[19].url, BASE + '/api/credential')
+  assert.deepEqual(JSON.parse(calls[19].body), { integrationID: 'opencode', label: 'L', value: { type: 'key', key: 'k' }, activate: true })
 
   await client.activateCredential('cred 2')
-  assert.equal(calls[21].url, BASE + '/api/credential/cred%202/activate')
+  assert.equal(calls[20].url, BASE + '/api/credential/cred%202/activate')
 
   await client.deleteCredential('cred_2')
-  assert.equal(calls[22].method, 'DELETE')
-  assert.equal(calls[22].url, BASE + '/api/credential/cred_2')
+  assert.equal(calls[21].method, 'DELETE')
+  assert.equal(calls[21].url, BASE + '/api/credential/cred_2')
 
   assert.deepEqual(await client.getIntegration('opencode', 'C:\\work'), { id: 'opencode', methods: [] })
-  assert.equal(new URL(calls[23].url).pathname, '/api/integration/opencode')
-  assert.equal(queryOf(calls[23].url).get('location[directory]'), 'C:\\work')
+  assert.equal(new URL(calls[22].url).pathname, '/api/integration/opencode')
+  assert.equal(queryOf(calls[22].url).get('location[directory]'), 'C:\\work')
 
   assert.deepEqual(await client.config('C:\\work'), [{ type: 'directory', path: '/cfg' }])
-  assert.equal(new URL(calls[24].url).pathname, '/api/config')
-  assert.equal(queryOf(calls[24].url).get('location[directory]'), 'C:\\work')
-  assert.equal(calls.length, 25)
+  assert.equal(new URL(calls[23].url).pathname, '/api/config')
+  assert.equal(queryOf(calls[23].url).get('location[directory]'), 'C:\\work')
+  assert.equal(calls.length, 24)
 })
 
 test('collection methods normalize missing or malformed data safely', async () => {
   const { client } = makeClient([
     jsonResponse({}), jsonResponse({ data: 'nope' }), jsonResponse(null), jsonResponse({ data: 5 }),
-    jsonResponse({ data: null }), jsonResponse({ data: null }), jsonResponse({ data: null }), jsonResponse({ data: null }),
+    jsonResponse({ data: null }), jsonResponse({ data: null }), jsonResponse({ data: null }),
     jsonResponse('not-an-array'),
   ])
   assert.deepEqual(await client.providers(), [])
   assert.deepEqual(await client.models(), [])
-  assert.equal(await client.defaultModel(), null)
   assert.deepEqual(await client.activeSessions(), {})
   assert.deepEqual(await client.listSessions(), [])
   assert.deepEqual(await client.messages('s'), [])

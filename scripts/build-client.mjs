@@ -18,6 +18,7 @@ export const SOURCES = [
   'src/client/i18n.js',
   'src/client/api.js',
   'src/client/ui.js',
+  'src/client/sidebar-nav.js',
   'src/client/main-panel.js',
   'src/client/settings-page.js',
   'src/client/index.js',

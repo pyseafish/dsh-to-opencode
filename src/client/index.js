@@ -71,6 +71,11 @@ function OpenCodeSettingsSlot(props) {
   return h(SettingsSection, Object.assign({}, props, { lang: lang }));
 }
 
+function OpenCodeSidebarSlot(props) {
+  var lang = useOpenCodeSlotLang();
+  return h(OpenCodeSidebarBridge, Object.assign({}, props, { lang: lang }));
+}
+
 function apply(ctx) {
   OPENCODE_APPLY_CTX = ctx;
 
@@ -124,6 +129,21 @@ function apply(ctx) {
     }, OPENCODE_NS + ":sidebar");
   } catch (error) {
     console.warn("[opencode] sidebar icon registration failed:", error);
+  }
+
+  try {
+    ctx.effect(function () {
+      return ctx.slots.inject("sidebar.footer.action", function () {
+        return ctx.slots.register({
+          name: "sidebar.footer.action",
+          id: "opencode-sidebar-source",
+          order: 10,
+          locale: OPENCODE_NS
+        }, OpenCodeSidebarSlot);
+      });
+    }, OPENCODE_NS + ":sidebar-source");
+  } catch (error) {
+    console.warn("[opencode] sidebar source registration failed:", error);
   }
 
   try {
