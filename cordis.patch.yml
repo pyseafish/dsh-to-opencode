@@ -1,0 +1,8 @@
+# opencode bundle patch: inserts the plugin row.
+#
+# The row id doubles as the plugin id. User settings are persisted in the
+# profile's cordis.patch.yml under this same id (the Host edits that file),
+# and the client settings page reads/writes through the Host HTTP routes.
+- insert:
+    - id: opencode
+      name: 'opencode'

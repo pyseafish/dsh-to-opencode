@@ -1,0 +1,11 @@
+# dependencies & local dev copies
+/node_modules/
+/node_modules
+
+# extracted references / probe artifacts / logs / runtime output
+/_ref/
+/_*
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

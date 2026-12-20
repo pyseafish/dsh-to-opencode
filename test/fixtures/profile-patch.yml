@@ -1,0 +1,41 @@
+# Profile patch fixture for tests (synthetic; no real user data).
+# Your patch layer for this dsh profile, applied after every bundle layer:
+# a top-level YAML array of loader patch entries (id-targeted config
+# overrides, disables, and insert lists; `!!js` expressions allowed).
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: deepseek-account
+    model: deepseek-flash
+    reasoningEffort: low
+- id: ui-chat
+  name: "@deepseek-ai/dsh-client-ui-chat"
+  config:
+    transcriptView: detailed   # inline comment on a kept row
+    # a full-line comment inside a row
+    performanceUsage: detailed
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      minimax-cn:
+        apiKeyEnv: MINIMAX_CN_API_KEY
+        models:
+          - id: MiniMax-M4
+            name: MiniMax-M4
+            input:
+              - text
+              - image
+- id: plugin-market
+  name: "@deepseek-ai/dsh-plugin-market"
+  config:
+    enabled: true
+    computed: !!js "process.platform === 'win32'"
+    shared: &shared
+      timeout: 5000
+- id: dsh-lock
+  name: dsh-lock
+  config:
+    enabled: true
+    lockState: '{"locked":false}'
+    shared: *shared
