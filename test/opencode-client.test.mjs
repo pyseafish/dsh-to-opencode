@@ -276,6 +276,19 @@ test('high-level methods hit the documented endpoints, methods, queries, and bod
   assert.equal(calls.length, 24)
 })
 
+
+test('recentMessages asks for the newest page and returns it in chronological order', async () => {
+  const { client, calls } = makeClient([
+    jsonResponse({ data: [{ id: 'm3' }, { id: 'm2' }, { id: 'm1' }], cursor: { next: null } }),
+  ])
+  const rows = await client.recentMessages('ses_1', { limit: 200 })
+  assert.deepEqual(rows.map((row) => row.id), ['m1', 'm2', 'm3'])
+  const url = new URL(calls[0].url)
+  assert.equal(url.pathname, '/api/session/ses_1/message')
+  assert.equal(url.searchParams.get('order'), 'desc')
+  assert.equal(url.searchParams.get('limit'), '200')
+})
+
 test('collection methods normalize missing or malformed data safely', async () => {
   const { client } = makeClient([
     jsonResponse({}), jsonResponse({ data: 'nope' }), jsonResponse(null), jsonResponse({ data: 5 }),

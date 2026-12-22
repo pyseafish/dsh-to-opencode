@@ -20,7 +20,7 @@ Success: `{ ok: true, ...data }` HTTP 200. Failure: HTTP 4xx/5xx `{ ok: false, e
 - `POST /api/opencode/server/restart` → `{ server }`
 - `POST /api/opencode/sessions/list` body `{ directory?, all?, search? }` → `{ sessions, directory, all }`
 - `POST /api/opencode/sessions/create` body `{ directory?, title?, model?: {id, providerID, variant?} }` → `{ session }`
-- `POST /api/opencode/sessions/messages` body `{ sessionId }` → `{ messages, busy }` (messages = raw opencode array, order asc; busy = session running or last activity not idle)
+- `POST /api/opencode/sessions/messages` body `{ sessionId }` → `{ messages, busy }` (messages = latest 200 raw OpenCode messages in chronological asc order — fetched as OpenCode's newest page `order=desc` and reversed; busy = session running or last activity not idle)
 - `POST /api/opencode/sessions/prompt` body `{ sessionId, text }` → `{ accepted: true }`
 - `POST /api/opencode/sessions/interrupt` body `{ sessionId }` → `{ interrupted }`
 - `POST /api/opencode/sessions/model` body `{ sessionId, model: {id, providerID, variant?} }` → `{ ok: true }`

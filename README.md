@@ -178,6 +178,7 @@ vendor/               随仓库分发的 YAML 解析器
 
 - OpenCode 事件流按 server 进程隔离；外部进程写入的变更通过兜底轮询同步，不是即时推送。
 - OpenCode 的权限确认（`permission.asked`）未在面板内弹出；阻塞在批准上的工具会显示为运行中，需在 OpenCode 侧处理。
+- 面板和 DSH Go 桥每次读取会话最新的 200 条消息（OpenCode 单页上限，长会话仍保留全部历史）；超过 200 条的更早消息不会在面板中显示。
 - 工具输出来自 OpenCode 消息内容，可能已被 OpenCode 截断。
 - 仅同步 API Key 类凭据；OAuth 集成只读。
 - DSH Go 桥仅覆盖 `acp:opencode`，通过约 450ms 轮询驱动；不支持蜂巢 link 与图片事件；单页消息/会话上限 200 条（OpenCode 接口限制）。

@@ -43,7 +43,8 @@ function makeFakeClient() {
     },
     async messages(id, opts) {
       if (opts && opts.limit > 200) throw new Error('Expected a value less than or equal to 200 at ["limit"]')
-      return (state.messages.get(id) || []).slice()
+      const rows = (state.messages.get(id) || []).slice()
+      return opts && opts.order === 'desc' ? rows.reverse() : rows
     },
     async prompt(id, text) {
       state.calls.push(['prompt', id, text])
