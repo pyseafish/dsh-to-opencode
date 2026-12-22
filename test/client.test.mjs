@@ -37,6 +37,7 @@ test('client and host sources no longer contain preferred/default model logic', 
 })
 
 test('DSH sidebar integration is wired through the native sidebar, not a second sidebar in the panel', () => {
+  const main = read('src/client/main-panel.js')
   const index = read('src/client/index.js')
   assert.match(index, /sidebar\.footer\.action/)
   assert.match(index, /id:\s*"opencode-sidebar-source"/)
@@ -46,13 +47,25 @@ test('DSH sidebar integration is wired through the native sidebar, not a second 
   for (const marker of ['data-oc-side-source', 'data-slot="sidebar.workspaces"', '[data-oc-source="opencode"]', 'ocNavSelectSession', 'selectPanel("opencode")', 'sidebarSource', 'data-oc-side-list', 'data-oc-side-session', 'data-oc-side-new']) {
     assert.ok(nav.includes(marker), 'sidebar-nav missing ' + marker)
   }
-  // Rows mirror DSH's 32px sidebar session rows and tokens.
+  // Rows mirror DSH's 32px sidebar session rows, width, icons and tokens.
   assert.match(nav, /\.oc-side-row\{[^}]*height:32px/)
+  assert.match(nav, /\.oc-side-row\{[^}]*padding:0 8px/)
   assert.match(nav, /\.oc-side-row:hover,\.oc-side-row\.is-selected/)
   assert.match(nav, /var\(--dsw-alias-interactive-bg-hover\)/)
   assert.match(nav, /font-size:14px;line-height:20px/)
+  assert.match(nav, /\.oc-side-list-area\{[^}]*margin-right:calc\(-1 \* var\(--dsh-sidebar-inline-padding/)
+  assert.match(nav, /oc-side-group-slot/)
+  assert.match(nav, /IconFolderOpen16/)
+  assert.match(nav, /IconFolderClose16/)
+  assert.match(nav, /IconSearchOutline16/)
+  assert.match(nav, /IconEllipsisOutline16/)
+  assert.match(nav, /ocDshComponent\("Menu"\)/)
+  // The focus outline must not draw a small blue box inside the composer textarea.
+  assert.match(nav, /\.oc-side-source-btn\{[^}]*height:36px/)
+  assert.match(nav, /\.oc-side-source-btn\.is-active\{background:var\(--dsw-alias-interactive-bg-hover\)/)
+  assert.match(main, /\.oc-root input:focus-visible,\.oc-root textarea:focus-visible\{outline:none\}/)
+  assert.equal(main.includes('.oc-root textarea:focus-visible{outline:2px'), false, 'textarea focus-visible must not draw a blue box')
 
-  const main = read('src/client/main-panel.js')
   assert.equal(main.includes('className: ocCls("oc-sidebar"'), false, 'main panel must not render an internal sidebar')
   assert.equal(main.includes('data-oc-scope'), false, 'internal all/folder scope toggle should be gone')
   assert.equal(main.includes('aside'), false, 'main panel should not render an <aside> sidebar')

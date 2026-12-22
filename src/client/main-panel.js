@@ -1810,7 +1810,8 @@ html[data-fullscreen] .oc-root{padding-top:0}
   -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
 }
 .oc-root button,.oc-root input,.oc-root textarea{font-family:var(--oc-font)}
-.oc-root button:focus-visible,.oc-root input:focus-visible,.oc-root textarea:focus-visible{outline:2px solid var(--oc-focus);outline-offset:2px}
+.oc-root button:focus-visible{outline:2px solid var(--oc-focus);outline-offset:2px}
+.oc-root input:focus-visible,.oc-root textarea:focus-visible{outline:none}
 .oc-root button:focus:not(:focus-visible){outline:none}
 
 /* Header */

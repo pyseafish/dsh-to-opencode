@@ -1,49 +1,68 @@
-# opencode for DeepSeek Harness
+# OpenCode for DeepSeek Harness
 
-Run your local **OpenCode** server (CLI v2.2.5) inside DeepSeek Harness: a full chat panel with sessions, models, workspaces and credential sync — without exposing the OpenCode password or any plaintext API key to the browser.
+在 **DeepSeek Harness（DSH）** 里直接使用本机的 **OpenCode**：复用 DSH 原生侧边栏、完整聊天面板、双向会话同步、凭据管理和 DSH Go 远程访问。
 
-- **Host half** (`lib/index.js` + `lib/*.js`): spawns or reuses `opencode serve`, talks to it over HTTP Basic auth, syncs DSH credentials into OpenCode, persists settings into the profile's `cordis.patch.yml`, and exposes 16 JSON routes under `/api/opencode/*` (including a live-events long-poll bridged from OpenCode's SSE stream).
-- **Client half** (`src/client/*.js` → `lib/client.js`): a DSH web module that registers a full-window panel, a sidebar entry and a settings section. It only calls `/api/opencode/*` (same-origin, DSH session cookie) and never sees the OpenCode password or a full key. The panel is built on DSH's shared UI primitives (`@deepseek-ai/dsh-client-ui-primitives`), `--dsw-*` theme tokens and dark/light theme, and follows DSH's model-menu / effort-slider / context-insights conventions.
-- **Native DSH sidebar**: instead of adding a second sidebar inside the panel, a `dsh / opencode` source switcher sits at the top of DSH's own sidebar session area (`[data-slot="sidebar.workspaces"]`). `dsh` leaves DSH's native workspace/session browser untouched; `opencode` hides the native browser and reuses the same sidebar region, tokens, 32px rows, search, directory groups, rename/delete menu and new-chat button to list OpenCode sessions. Clicking a session opens it in the OpenCode main panel. The source choice is persisted in `localStorage` (`opencode.sidebarSource`).
-- **Bidirectional sessions**: OpenCode's own server + `opencode.db` are the single source of truth. The sidebar lists **all** OpenCode sessions across directories/projects (so sessions started in OpenCode Web/native show up in DSH, and sessions created in DSH show up in OpenCode), the main panel loads their full history and continues them in place.
-- **Not** a cloud service: OpenCode runs locally; prompts go to whichever model provider and model OpenCode is configured with. The plugin does not inject a default or preferred model when creating a session — OpenCode uses its own configured model, and the in-session model menu / effort slider switch explicitly on an active session.
+> OpenCode 在本机运行；服务密码与完整 API Key 永远不会进入浏览器。
 
-## Requirements
+![license](https://img.shields.io/badge/license-MIT-blue.svg)
+![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.2%2B-4b67b4.svg)
+![OpenCode](https://img.shields.io/badge/OpenCode-2.2.5-111827.svg)
 
-- DeepSeek Harness desktop (this repo's default paths assume Windows, profile `C:\Users\Admin\.dsh\profiles\desktop`).
-- OpenCode CLI **v2.2.5** (`@opencode/cli`) available as `%APPDATA%\npm\opencode.cmd` / `%APPDATA%\npm\node_modules\@opencode\cli\bin\opencode.exe` or on `PATH`; or set `cliPath` explicitly.
-- Node.js `>= 22` only for development/check/test (`F:\node.exe` on this machine). DSH supplies its own runtime for the linked plugin.
+## 功能特性
 
-## Install
+- **复用 DSH 原生侧边栏**：在 DSH 自身侧边栏的会话区顶部提供 `dsh / opencode` 来源切换器。
+  - `dsh`：DSH 原生工作区和会话列表保持原样。
+  - `opencode`：沿用 DSH 侧边栏的布局、字体、颜色、32px 行高、12px 圆角、图标和交互，展示 OpenCode 会话（按目录分组、搜索、新建、悬停菜单重命名/删除、忙碌状态圆点）。
+  - 点击 OpenCode 会话直接在 OpenCode 主面板打开；来源选择会记住。
+- **完整聊天面板**：使用 DSH 的 UI 原语与设计变量，支持 Markdown、代码块、终端输出（`TerminalBlock`）、推理过程折叠、工具调用折叠、上下文洞察（Token/缓存/费用/模型统计）、深浅主题。
+- **双向会话互通**：以 OpenCode 自己的 server 和 `opencode.db` 为单一事实源；在 OpenCode 原生客户端创建的会话会出现在 DSH 侧边栏，在 DSH 中新建/续聊的会话也会写回 OpenCode。
+- **实时同步**：Host 订阅 OpenCode SSE 事件流并通过长轮询推给面板；同时保留自动兜底轮询，兼容其他进程（原生客户端、remote ACP）写入的变更。
+- **模型由 OpenCode 决定**：插件不注入默认/首选模型。新会话使用 OpenCode 自己配置的模型；活动会话可通过模型菜单和推理等级滑条显式切换。
+- **凭据管理**：Per-provider 查看 OpenCode 自己的 Key 与 DSH Key 状态，掩码展示，从 DSH 同步前自动备份；不会覆盖 OpenCode 自己的 DeepSeek Key。
+- **DSH Go / 远程**：
+  - 内置 Typert Remote `agentBackends` 桥（`acp:opencode`），DSH Go 的 Agents 页可以列出、打开、恢复、发消息、打断和切换 OpenCode 会话。
+  - 兼容 `ds-harness-remote` 的 OpenCode ACP 后端。
+- **设置页**：配置 CLI 路径、端口、自动启动、监听地址、默认目录和 Key 映射，写回 profile 的 `cordis.patch.yml` 并保留其他配置。
 
-### Script (recommended)
+## 环境要求
+
+- DeepSeek Harness 桌面端（profile 示例：`C:\Users\Admin\.dsh\profiles\desktop`）。
+- OpenCode CLI **v2.2.5**（`@opencode/cli`），位于 `%APPDATA%\npm\opencode.cmd`、`PATH` 或设置中的 `cliPath`。
+- Node.js `>= 22`（仅开发、构建和测试使用；DSH 运行时使用自带的 Node 环境）。
+
+## 安装
+
+### 脚本安装（推荐）
+
+在 PowerShell 中执行（按实际路径替换 `-RepoPath`）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File F:\opencode_dsh\scripts\install-profile.ps1
 ```
 
-Defaults: `-ProfilePath C:\Users\Admin\.dsh\profiles\desktop`, `-RepoPath F:\opencode_dsh`. Other switches: `-Port` (4097), `-CliPath`, `-DefaultDirectory`, `-StateDir`, `-ServerHost`, `-WhatIf`, `-Uninstall`.
+脚本是幂等的，不会重启或结束 DSH，会：
 
-What the script does (idempotent, never restarts or kills DSH):
+1. 一次性备份 profile 的 `package.json`。
+2. 添加依赖 `"opencode": "link:<仓库路径>"` 并把 `opencode` 加入 `dsh.profile.bundles`。
+3. 创建/刷新 `node_modules\opencode` junction。
+4. 若 `cordis.patch.yml` 还没有 `opencode` 行则追加默认配置；已有行完全保留。
+5. 校验安装结果。
 
-1. Backs up the profile `package.json` to `package.json.opencode.bak` **once**.
-2. Sets `dependencies.opencode = "link:F:/opencode_dsh"` and appends `"opencode"` to `dsh.profile.bundles` when missing.
-3. Creates/refreshes the `node_modules\opencode` junction to the repository.
-4. If the profile `cordis.patch.yml` has no `opencode` row: backs it up to `cordis.patch.yml.opencode.bak` **once** and appends a row with default config. If a row already exists it is left **completely untouched**, so settings saved from the UI survive re-installing. Other rows and comments are never edited.
-5. Verifies the result and prints restart instructions.
+常用参数：`-ProfilePath`、`-RepoPath`、`-Port`、`-CliPath`、`-DefaultDirectory`、`-StateDir`、`-ServerHost`、`-WhatIf`、`-Uninstall`。
 
-After installing, **fully quit DeepSeek Harness** (every window and the tray icon) and start it again. A profile plugin is only loaded at startup, so a full restart is required. Then open the **opencode** entry in the sidebar, or **Settings → opencode**.
+安装完成后，**刷新 DSH 窗口或完整退出并重启 DeepSeek Harness**。然后打开侧边栏的 **OpenCode** 入口，或进入 **设置 → OpenCode**。
 
-Uninstall: add `-Uninstall`. That removes the dependency, the bundle entry, the junction and the `opencode` row, but keeps the one-time backups and the state directory. To roll back the profile files by hand, close DSH and copy:
+卸载：
 
-- `package.json.opencode.bak` → `package.json`
-- `cordis.patch.yml.opencode.bak` → `cordis.patch.yml`
+```powershell
+powershell -ExecutionPolicy Bypass -File F:\opencode_dsh\scripts\install-profile.ps1 -Uninstall
+```
 
-### Manual install
+### 手动安装
 
-1. Edit `<profile>\package.json`: add `"opencode": "link:F:/opencode_dsh"` to `dependencies` and append `"opencode"` to `dsh.profile.bundles`.
-2. Create the junction: `New-Item -ItemType Junction -Path <profile>\node_modules\opencode -Target F:\opencode_dsh`.
-3. Add the row below to `<profile>\cordis.patch.yml` (only if it does not exist yet):
+1. 编辑 `<profile>\package.json`：在 `dependencies` 中加入 `"opencode": "link:<仓库路径>"`，并在 `dsh.profile.bundles` 中加入 `"opencode"`。
+2. 创建 junction：`New-Item -ItemType Junction -Path <profile>\node_modules\opencode -Target <仓库路径>`。
+3. 在 `<profile>\cordis.patch.yml` 追加（如果还没有 `opencode` 行）：
 
 ```yaml
 - id: opencode
@@ -60,120 +79,110 @@ Uninstall: add `-Uninstall`. That removes the dependency, the bundle entry, the 
     serverHost: '127.0.0.1'
 ```
 
-`keyMap` and `keySources` are **JSON strings** on purpose: the plugin's `Config` (schemastery) declares both as strings, and the plugin stores them the same way when the UI saves settings. The installer writes these strings automatically.
+4. 刷新窗口或重启 DSH。
 
-4. Fully restart DSH.
+## 使用
 
-## Settings
+### 侧边栏：`dsh / opencode`
 
-All settings live in the profile's `cordis.patch.yml` row `id: opencode`, under `config`. The settings page edits them through `POST /api/opencode/settings`; the host writes the row back with the YAML Document API (other rows/comments stay; one-time `.opencode.bak` backup; atomic write). `restartRequired` is returned when `cliPath`, `port`, `serverHost` or `autoStart` changed.
+- 在 DSH 侧边栏会话区顶部点击 `dsh` 或 `opencode` 切换来源。
+- `opencode` 模式下：
+  - 会话按工作目录分组，点击文件夹行可展开/折叠；悬停文件夹行显示展开/折叠箭头。
+  - 点击会话在右侧 OpenCode 主面板打开，继续发消息会续写同一个 OpenCode 会话。
+  - 右上角搜索按钮可筛选会话，加号按钮新建 OpenCode 会话。
+  - 悬停会话行出现 `…` 菜单，可重命名或删除；双击行标题也可重命名。
+- 来源选择保存在浏览器 `localStorage` 的 `opencode.sidebarSource`。
 
-| key | default | meaning |
+### 聊天与模型
+
+- `Enter` 发送，`Shift+Enter` 换行；回复中可点击停止。
+- 新会话不指定模型时，由 OpenCode 使用它当前配置的模型；插件不会注入默认/首选模型。
+- 打开会话后，顶栏模型菜单可切换模型和推理等级（如果当前模型声明了 variants）。
+- 「对话 / 上下文」标签页中的上下文洞察会按 OpenCode 消息的 `tokens`、`cost` 统计用量、缓存命中率、费用和模型分布。
+
+### 凭据
+
+- 顶栏「API 密钥」或设置页可查看各 provider 的凭据状态（只显示掩码）。
+- 支持将 DSH 凭据同步为 OpenCode 中 `DSH · <REF>` 标签的凭据（同步前自动备份到 `<stateDir>/backups`，只保留最近 5 份），也可切回 OpenCode 自己的 Key。
+- 插件**不会**自动覆盖 OpenCode 自己的 DeepSeek Key；DSH 的 DeepSeek 平台 grant token 不是 API Key，会被明确拒绝同步。
+
+### 设置
+
+配置保存在 profile 的 `cordis.patch.yml` 中 `id: opencode` 行下：
+
+| 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `cliPath` | `` | OpenCode CLI path; empty = auto-detect (`OPENCODE_CLI_PATH`, `%APPDATA%\npm\opencode.cmd`, node_modules exe, then `opencode` on PATH). |
-| `port` | `4097` | Preferred port for `opencode serve`; if busy, the next free port up to +20 is used. |
-| `autoStart` | `true` | Start the server in the background at plugin load; `false` = only reuse an already recorded server / start on demand. |
-| `serverHost` | `127.0.0.1` | Hostname passed to `opencode serve --hostname`. |
-| `defaultDirectory` | `` | Fallback working directory when the DSH workspace/session cwd cannot be resolved. The panel's directory picker overrides it per view. |
-| `profilePatchPath` | `` | Profile `cordis.patch.yml` that stores this row; empty = `<DSH_HOME>/profiles/<DSH_PROFILE>/cordis.patch.yml`. |
-| `stateDir` | `` | `<DSH_HOME>/opencode-plugin` unless set: holds `server.json` (mode 0600) and `backups/`. |
-| `keyMap` | `{"minimax-cn":"MINIMAX_CN_API_KEY"}` | JSON object: OpenCode provider id → DSH credential ref. Merged over the default minimax-cn mapping. |
-| `keySources` | `{}` | JSON object: provider id → `'dsh'` or `'opencode'` (the last choice made in the UI; advisory — the active OpenCode credential is authoritative). |
+| `cliPath` | 空 | OpenCode CLI 路径；空 = 自动探测。 |
+| `port` | `4097` | `opencode serve` 首选端口；被占用时向后尝试最多 20 个空闲端口。 |
+| `autoStart` | `true` | 插件加载后在后台启动服务。 |
+| `serverHost` | `127.0.0.1` | `opencode serve --hostname` 监听地址。 |
+| `defaultDirectory` | 空 | 无法从 DSH 工作区解析目录时的兜底目录。 |
+| `profilePatchPath` | 空 | 写回配置的 profile patch 文件。 |
+| `stateDir` | 空 | 状态目录（`server.json`、`backups/`），默认 `<DSH_HOME>/opencode-plugin`。 |
+| `keyMap` | `{"minimax-cn":"MINIMAX_CN_API_KEY"}` | provider id → DSH 凭据引用映射（JSON 字符串）。 |
+| `keySources` | `{}` | provider id → 最近选择的 Key 来源（`dsh` / `opencode`，JSON 字符串）。 |
 
-The server process is **not** the user's manual `opencode serve` on port 4096: this plugin only reuses a server recorded in its own `<stateDir>/server.json` (pid-verified via `/api/info`), otherwise it picks the next free port and spawns its own child. It never kills unrelated processes; a reused server survives plugin reloads, while a server this plugin spawned is stopped on unload.
+插件只复用自己记录在 `<stateDir>/server.json` 且通过 `/api/info` 校验的服务；不会杀死无关的 `opencode serve` 进程。
 
-## Sessions, live sync, DSH UI and remote
+### DSH Go / 远程访问
 
-### Bidirectional OpenCode sessions with live sync
-
-- `POST /api/opencode/sessions/list` accepts `{ directory }` (backward-compatible directory filter) or `{ all: true, search? }` (global catalog across every project). `/bootstrap` always returns the global catalog. Session rows carry `directory`, `model`, `archived`, `busy`, timestamps and cost.
-- The host keeps a lightweight subscriber on OpenCode's `GET /api/event` SSE stream (`lib/events.js`) and exposes `GET /api/opencode/events?since=<seq>&wait=<ms>` as a long-poll. Events are normalized to small invalidation records (session id, type, message id, title/model/outcome…) — prompt text and tool payloads are not copied into the event buffer.
-- The browser panel long-polls `/events` continuously: a new delta/tool/session event triggers an immediate (debounced) message or session-list refresh, so text, reasoning, tools, busy dots, new/renamed/deleted sessions and model/variant changes appear without manual refresh. A slower automatic poll (about 2 s for the open session, 3 s for the list, 0.9 s while a turn is busy) is kept as a fallback for changes made by another OpenCode process (e.g. a separate `opencode serve` / native client / remote ACP server that writes the same `opencode.db` but does not emit on our server's in-memory event bus).
-- Creating a session in DSH calls OpenCode's `POST /api/session` with `location.directory` only (no model is injected; OpenCode picks its configured model); it is written to OpenCode's store, so it is immediately visible/resumable in OpenCode's native clients. Existing sessions (including ones from `F:\ELVES`, `F:\opencode_dsh`, etc.) appear in the native DSH sidebar under the `opencode` source, their full message history is rendered (user bubbles, assistant markdown/reasoning, tool calls with input/output/status, idle markers, compaction notes) and composing in the panel continues the same session.
-- The sidebar source switcher is rendered through the `sidebar.footer.action` slot into a portal host prepended to DSH's `[data-slot="sidebar.workspaces"]` wrapper. When `opencode` is selected, a single scoped rule hides the native WorkspaceBrowser child and the OpenCode list takes over the region. The main panel has no internal session sidebar; its header keeps a new-chat button, server status, working directory, model menu, API keys and refresh.
-
-### DSH-aligned UI and plugin interfaces
-
-- **Visual system**: the panel and the OpenCode sidebar list mirror DSH's own design tokens rather than a custom dark theme — DSH's `--dsw-specific-sidebar-fill` sidebar and `--dsw-alias-interactive-bg-hover` row hover/selection, `--dsw-specific-menu` / `--dsw-elevation-prominent` menu surfaces, `--dsw-specific-input-major` pill composer (`--dsw-radius-panel` 28px, `--dsw-elevation-soft`), `--dsw-specific-bubble` user bubbles (`--dsw-radius-xl` 20px, 10×16 padding), `--dsw-alias-button-info-fill` circular send button, `--dsw-alias-button-primary-fill` primary buttons, DSH type scale (`--dsw-font-family`, 13/20 and 14/22–24), `--dsw-radius-xs/sm/md/lg/xl` and `--dsw-focus-ring-color`. Light and dark palettes switch automatically through DSH's `body[data-ds-dark-theme]` tokens. It also uses DSH's own React primitives when the host provides `@deepseek-ai/dsh-client-ui-primitives`: `MarkdownText` for assistant markdown (GFM, code highlighting, math), `TerminalBlock` for shell tool calls (ANSI colours, exit-code pill, copy), `CodeBlock`/`JsonBlock` for other tool input/output. When primitives are unavailable (SSR smoke/older host) the bundled fallback renderer is used. Assistant replies are plain text on the base surface (no avatar cards), reasoning/tool calls follow DSH's compact 13px disclosure rows with indented code surfaces, and no explanatory filler copy is shown in the panel.
-- **Minimal chrome**: no explanatory blurb text in the chat panel (no "synced/visible elsewhere" hints, no subtitles under empty states or cards); status is a quiet dot + label, the send button is the DSH circular icon button, and per-turn "completed" separators are omitted (only interrupted/failed outcomes show a compact notice).
-- **Model menu + effort slider**: shown only for an active session; the model trigger and popover use DSH's official menu DOM contract (`aria-haspopup="menu"`, `aria-controls`, `role="menu"`, root `menuitem` rows, `menuitemradio` options with provider/model `data-*` attributes) and contain a Codex-style reasoning-effort slider (`role="slider"` + draggable track + clickable `menuitemradio` ticks) for the selected model's advertised variants. Switching model or effort calls `POST /api/opencode/sessions/model` with `{ id, providerID, variant? }`. There is no default/preferred model badge, ordering or host-side selection.
-- **Context Insights tab**: every open session has `Chat` / `Context` tabs; the Context tab is a DSH Context Insights–style dashboard computed from OpenCode's per-assistant-message `tokens`/`cost` metadata: turns, billed tokens, cache-hit rate, estimated cost, per-request context trend, token composition and models used.
-- **About the installed `dsh-codex-effort-slider` / `dsh-context`**: those plugins attach to DSH's native conversation (they read DSH Session Controller/model-directory services), so they do not automatically apply to OpenCode sessions. This panel reuses the same primitives, tokens and interaction patterns (effort slider, context insights) and keeps DSH's extension points (slots `main`/`sidebar.panellist`/`settings.section`, locale service, `configForms`) intact. A native DSH session still uses those plugins unchanged; an OpenCode session gets the OpenCode equivalents inside the opencode panel. See `docs/ARCHITECTURE.md` for the interface notes.
-
-### Remote / DSH Go (`ds-harness-remote`)
-
-`ds-harness-remote` (0.6.9+) ships a first-class **OpenCode ACP** backend (`id: "opencode"`, command `opencode`, args `["acp"]`). It spawns `opencode acp`, which shares the same `opencode.db` with our server; `session/list`, `session/load` (full history replay), `session/prompt`, `session/cancel` and ACP config options (model, effort and mode as offered by OpenCode) all work against the same sessions. Remote clients list OpenCode workspaces as `opencode:cwd:<directory>` and sessions under them, read history and send/interrupt/switch models remotely; changes land in `opencode.db` and the DSH panel picks them up via its automatic refresh.
-
-The remote plugin only reports the backend `ready` when its configured `opencode` command is actually found in DSH's process environment. If `acpAvailability.opencode` is `false` / diagnostics show `OPENCODE_BINARY_UNAVAILABLE`, run (with DSH running):
+- **DSH Go Agents 页**：插件注册 Typert Remote `agentBackends/call`、`agentBackends/watch`、`agentBackends/image`，后端 id 为 `acp:opencode`。支持：
+  - `list`、`sessions`、`open`（新建/恢复）、`watch`（attachment 快照 + 事件流）、`submit`、`cancel`、`model`、`effort`、`mode`、`rename`、`close` 等操作；
+  - 将 OpenCode 消息转换为流式 Agent 事件（文本/推理增量、工具调用/结果、turn/step/status）。
+  - 若已安装真实 `dsh-go-bridge` 或已有 `agentBackends/call`，本桥会自动让位。
+- **`ds-harness-remote`**：可使用内置 OpenCode ACP 后端。运行以下脚本可检查/配置：
 
 ```powershell
-F:\node.exe F:\opencode_dsh\scripts\configure-remote.mjs          # configures the opencode ACP backend, applies live
-F:\node.exe F:\opencode_dsh\scripts\configure-remote.mjs --check  # read-only status
+F:\node.exe F:\opencode_dsh\scripts\configure-remote.mjs --check
+F:\node.exe F:\opencode_dsh\scripts\configure-remote.mjs
 ```
 
-It talks to the local remote-control endpoint using DSH's browser-session grant, calls the remote plugin's own `settings.acp.installOrConfigure` for `opencode` (which resolves `%APPDATA%\npm\opencode.cmd` on Windows) and never prints credentials. After it succeeds the remote status shows `acpAvailability.opencode: true` and `acpDiagnostics.opencode.state: "ready"`. Note: OpenCode 2.2.5 does not advertise `--hostname/--port/--mdns` on `opencode acp`, so remote uses the plain ACP path (no native archive/private-server bridge); session listing/history/prompt/cancel/model switching work.
+## 常见问题
 
-**DSH Go Agents bridge (`lib/dshgo.js`)**: DSH Go's native Agents screen talks to the Host through the Typert Remote endpoints `agentBackends/call`, `agentBackends/watch` and `agentBackends/image`. The plugin now provides a small self-contained implementation of those endpoints for backend `acp:opencode`, backed by the same OpenCode server/DB as the web panel:
+- **安装后侧边栏没有出现**：刷新 DSH 窗口（`Ctrl+R` / `⌘R`）或完整重启 DSH；profile 插件在启动/重载时加载。
+- **OpenCode 服务未就绪**：点击顶栏状态胶囊查看地址、端口和错误，可重试或重启服务；确认 `opencode` CLI 路径正确。
+- **打开 OpenCode 会话白屏**：确保使用最新构建（`lib/client.js` 与 `lib/*.js` 均已更新），刷新窗口或重启 DSH。
+- **输入框里出现小蓝框**：该问题已修复（移除了 `textarea/input` 的内部 focus outline，改为容器级焦点样式）；请刷新窗口确保加载最新 bundle。
+- **其他进程产生的变更不同步**：OpenCode 事件流是进程级的；面板的兜底轮询（约 2–3 秒）会同步外部进程写入 `opencode.db` 的变更。
+- **DSH Go 里看不到 OpenCode 会话**：确认正在使用最新插件并重启过 DSH；插件加载后会提供 `/api/agentBackends/call`，可在 DSH Go 的 Agents 页查看 `acp:opencode`。
 
-- `list` returns the `acp:opencode` backend (kind `acp`, status ready) and live sessions; `sessions` returns saved OpenCode sessions (`{ id, title, cwd, updatedAt, model? }`); `open` creates or resumes a session (`target.kind: 'create' | 'resume'`); `attach`/`watch` return the flat attachment snapshot (`key`, `backendId`, `sessionId`, `cwd`, `status`, `capabilities`, `events`) followed by `{ op: 'events', key, events, activeTurn, cost }` batches and `{ op: 'closed' }`; `submit`, `cancel`, `model`, `effort`, `mode`, `rename`, `close`, `close-all`, `context`, `compact`, `commands`, `auth`, `api-keys`, `custom-agents` and `account` are handled.
-- OpenCode messages are translated into bridge events (`session.ready`, `turn.start`, `user.message`, `step.start`, `assistant.attempt.start`, `assistant.delta`, `assistant.message`, `tool.call`, `tool.result`, `assistant.attempt.end`, `step.end`, `turn.end`, `session.status`, `model.changed`, `effort.changed`, `mode.changed`, `session.title`), including incremental streaming deltas while a reply is in progress.
-- It registers only when no `dshGo` service exists and no existing `agentBackends/call` Typert descriptor is present, so the real `dsh-go-bridge` plugin (if installed) stays authoritative. Hive links are not implemented (watch answers `{ node: null }` and waits for abort); `image` returns `not-found`; `preview` returns `null`. The remote plugin's own web UI still uses its separate `opencode` ACP backend.
-
-### Model selection
-
-- The plugin never chooses, defaults or prefers a model. `sessions/create` forwards only a model the caller explicitly selected; new chats from the sidebar, new-chat button or composer send no model, so OpenCode uses its own configured model.
-- `bootstrap` no longer exposes `preferredModel` / `preferredModelSpec` / `defaultModel`, and the model menu shows no preferred/recommended badges or provider reordering. The model menu and effort slider appear only for an active session and switch the session's model/variant explicitly via `POST /api/opencode/sessions/model`.
-- The plugin **never** overwrites OpenCode's own DeepSeek credential/API key. The default `keyMap` still only maps `minimax-cn → MINIMAX_CN_API_KEY`; DeepSeek continues to use the key the user configured inside OpenCode (the credentials panel shows it as OpenCode's own key). Syncing a DSH key into a provider remains an explicit button action and is subject to the grant-token refusal described below.
-
-## Credentials: what sync does and does not do
-
-- **OpenCode server password** — random per spawn, kept in host memory and in `<stateDir>/server.json` (mode 0600). It never crosses the HTTP boundary, is never logged, and is redacted from error messages. The browser only talks to `/api/opencode/*`.
-- **DSH side** — `keyMap` maps an OpenCode provider to a DSH credential ref, by default `minimax-cn → MINIMAX_CN_API_KEY`. The value comes from DSH's credentials service, or (fallback) from `refs:` in `/.dsh/.credentials.yaml`. If present it is usable: "use DSH key" creates (or re-activates) a credential in OpenCode labelled `DSH · <REF>` and activates it.
-- **DeepSeek in DSH is different** — DSH only stores a platform **grant token** (`deepseek-account-platform/…`), which is **not** an OpenCode API key. The panel reports `kind: "grant-token"`, `reasonCode: "grant-token"` and refuses to sync it (`DSH_GRANT_TOKEN_ONLY`, HTTP 409) instead of pretending it works. To use DeepSeek, add a DeepSeek API key inside OpenCode, or map a DSH ref via `keyMap` (for example `{"deepseek":"MY_DEEPSEEK_API_KEY"}`).
-- **OpenCode side** — credentials are read from OpenCode's own store (`GET /api/credential`), scoped by the provider's integration id. Credentials whose label starts with `DSH · ` are managed by this plugin; the rest are the user's own.
-- **Before any credential change** — `sync` first backs up every OpenCode credential to `<stateDir>\backups\opencode-credentials-<timestamp>.json` (mode 0600, newest 5 kept). That file contains plaintext keys and is local-only: it is never returned by any route. Then the new `DSH · <REF>` credential is created with `activate: true`, or an existing identical-mask one is re-activated, and stale `DSH ·` credentials for that provider are deleted.
-- **Switching back** — "use OpenCode key" activates one of the user's own credentials for the provider; if there is none it fails with `NO_OPENCODE_KEY` (HTTP 409) rather than silently keeping the DSH key.
-- **Only masks cross HTTP** — values like `sk-…abcd` or `••••99` appear in `keys` payloads and route responses. Plaintext keys are used only in host memory for the authenticated call to the local OpenCode server (and in the local backup file above).
-- **Restoring credentials** — either add the key again in OpenCode, or use the settings/credentials UI to sync from DSH again. To restore the backed-up set verbatim, close OpenCode and re-enter the keys listed in the backup file (integration id, label, value); keep that file private.
-- **Restoring the profile** — the `.opencode.bak` files in the profile directory are one-time copies made before the first change; close DSH and copy them back as shown under Install.
-
-## Architecture and API
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full picture and [docs/CONTRACT.md](docs/CONTRACT.md) for the frozen contract.
-
-- Host modules: `lib/index.js` (Cordis entry: `name`, `Config`, `apply`, `buildRoutes`; registers the optional DSH Go bridge), `lib/service.js` (OpenCode service + normalization), `lib/server-manager.js` (spawn/reuse/stop), `lib/opencode.js` (Basic-auth HTTP client incl. global session list + SSE open), `lib/events.js` (OpenCode `/api/event` SSE bridge, ring buffer, long-poll), `lib/dshgo.js` (Typert Remote `agentBackends` bridge for `acp:opencode`), `lib/keys.js` (credential sync), `lib/settings.js` (config + YAML persistence), `lib/util.js` (masking, ports, errors, atomic JSON).
-- Client: `src/client/*.js` are concatenated by `scripts/build-client.mjs` into `lib/client.js` (`window.__ModuleLoader__.load`; no bundler). It long-polls `/api/opencode/events` for live updates, keeps an automatic fallback poll (a few seconds, faster while busy), and uses DSH's shared primitives when available.
-- Routes (JSON; success `{ ok: true, ... }`, failure `{ ok: false, error: { code, message } }`, `cache-control: no-store`):
-  - `GET /api/opencode/status`, `GET /api/opencode/events?since=&wait=&sessionId=`, `GET /api/opencode/bootstrap?directory=`
-  - `POST /api/opencode/settings`, `POST /api/opencode/server/restart`
-  - `POST /api/opencode/sessions/{list,create,messages,prompt,interrupt,model,rename,delete}` (`sessions/list` accepts `directory` or `all: true` + `search`)
-  - `POST /api/opencode/keys/{sync,use,refresh}`
-- Remote helper: `scripts/configure-remote.mjs` configures `ds-harness-remote`'s built-in `opencode` ACP backend (`--check`, `--json`, `--cli <path>`).
-- Upstream OpenCode failures surface as `OPENCODE_API_ERROR` (upstream 404 → 404, otherwise 502); a dropped connection triggers one transparent reconnect/restart attempt.
-
-## Tests and checks
+## 开发与测试
 
 ```powershell
-Set-Location F:\opencode_dsh
-F:\node.exe --test "test/*.test.mjs"   # unit + isolated-server integration + installer temp-profile test
-F:\node.exe scripts/check.mjs     # manifest, syntax, client build/markers, secret scan
-F:\node.exe scripts/build-client.mjs
-F:\node.exe scripts/smoke-opencode.mjs   # start an isolated server by hand (prints URL/PIDs, never the password)
-F:\node.exe scripts/render-smoke.mjs   # dev-only: render the built client bundle with real React (SSR)
+node scripts/build-client.mjs          # src/client/*.js -> lib/client.js
+node scripts/check.mjs                 # 清单、语法、bundle 标记、密钥扫描
+node --test "test/*.test.mjs"          # 单元 + 隔离 opencode serve 集成测试
+node scripts/render-smoke.mjs          # 真实 React SSR 渲染冒烟
+node scripts/install-profile.ps1       # 安装到 DSH profile（默认不重启 DSH）
 ```
 
-`node --test "test/*.test.mjs"` covers: secret masking/redaction; the settings YAML writer on a realistic profile patch (other rows, comments, `!!js` values and anchors preserved; idempotent; one-time backup); `OpenCodeClient` unit tests (including the global session list and SSE stream opener); the event bridge (`SseParser` chunking/heartbeats, event projection without large payloads/secrets, long-poll wakeups, session filter, cursor reset on restart/gaps, close); removal of preferred/default model logic; `scripts/configure-remote.mjs` (auth cookie, control envelope, live configuration flow with mocked remote endpoint, idempotent `--check`); `OpenCodeServerManager` (autoStart off, missing/bad CLI, spawn, concurrent ensure, server.json, reuse, restart, busy-port fallback, stop); the key manager with a mocked OpenCode client (sync, backup-before-create, re-activation, stale cleanup, grant-token refusal, own-key switch, file fallback, masks only); route registration/handler shape with a fake ctx and `buildRoutes` (16 routes incl. events + `all`/`search`); the DSH Go bridge (`lib/dshgo.js`: metadata shape, list/sessions/open, attachment snapshot, streaming prompt/tool/turn events, cancel/model/effort/mode/rename, close, registration skip rules); client source/bundle static checks (TerminalBlock labels, no preferred/default model, `sidebar.footer.action` DSH sidebar source switcher, scoped CSS, i18n parity, bundle markers); a real isolated `opencode serve` (temp `XDG_*` dirs, temp HOME, free port — never 4096, never the user's OpenCode data, never DSH) covering bootstrap, global session listing, live-event bridge connect, session CRUD, a short prompt on the free model `opencode/deepseek-v4.1-flash-free` until the transcript ends with an idle message, interrupt, key sync/use, settings persistence and dispose. The installer test runs only on Windows with Windows PowerShell and only against temporary profile/repository copies.
+测试不会接触用户的 OpenCode 数据：集成测试会在临时 `XDG_*` 目录和随机空闲端口启动隔离的 `opencode serve`。测试覆盖客户端静态标记与 CSS 作用域、DSH Go 桥事件流、凭据同步、事件桥、配置持久化、安装脚本等。
 
-Integration tests **skip with a clear reason** (they never fake success) when the OpenCode CLI is missing, when no free port exists, when the free model is not offered, or when the network/provider fails mid-prompt. They use fake keys only. Use `--test "test/*.test.mjs"` rather than a bare `node --test` on Node 24: a bare directory argument is treated as a module path, and the default glob also picks up `vendor/yaml/dist/test-events.js`, which is not one of our tests.
+更多技术细节：
 
-## Notes and limits
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — 进程结构、模块职责、客户端 bundle 与插槽说明。
+- [`docs/CONTRACT.md`](docs/CONTRACT.md) — Host HTTP API、bootstrap 载荷与客户端约束。
 
-- **Loading**: the installer never restarts or kills DSH. In practice the running desktop host hot-loaded the host half right after install (it started `opencode serve` on 4097 as a child of DSH and wrote `server.json` in the state dir); a full restart remains the reliable path. If the new sidebar entry or settings section does not appear in the desktop window, reload the window (Ctrl+R / ⌘R) or fully restart DSH.
-- Verification status: host routes and the server lifecycle are covered by the isolated real `opencode serve` tests and were exercised in a real DSH Web host (temporary `DSH_HOME` profile: `/api/opencode/status`, bootstrap, auto-started server, no secret leaks, and the plugin's client bundle served from the index preload graph with the expected markers). The built bundle renders with real React via `scripts/render-smoke.mjs`. Visual appearance inside the desktop window is not automatically asserted; if the sidebar entry is missing after a reload, check the client console.
-- OpenCode permission prompts (`permission.asked`) are still not surfaced in the panel; a tool waiting for approval stays running until handled in OpenCode. Tool output is shown as deltas/content from OpenCode messages and may be truncated by OpenCode.
-- Only API-key credentials are synced; OAuth integrations are read-only. DeepSeek uses OpenCode's own key; DSH's DeepSeek grant token cannot be synced.
-- **Cross-process events**: OpenCode's `/api/event` bus is per server process. Changes written by another process that shares `opencode.db` (e.g. a separate manual `opencode serve` / native client / remote's `opencode acp` process) do not appear on our event stream; the panel's automatic fallback poll (≈2 s active session, ≈3 s session list) picks them up without a manual refresh.
-- **DSH appearance/context plugins**: `dsh-codex-effort-slider` and `dsh-context` are bound to DSH's native conversation/session services, so they are not injected into the opencode panel. The panel reuses DSH's UI primitives, theme tokens, menu DOM conventions and offers equivalent effort-slider and Context Insights views for OpenCode sessions.
-- Remote `opencode` ACP backend: requires DSH to see the `opencode` binary (run `scripts/configure-remote.mjs` once); OpenCode 2.2.5 ACP does not expose a loopback native API, so remote's OpenCode archive button is unavailable and there is no host-side "private server" bridge. ACP sessions share `opencode.db` but, like above, events made through remote's ACP process are picked up by fallback polling.
-- DSH Go bridge (`lib/dshgo.js`): covers the `acp:opencode` backend only, polls OpenCode messages (~450 ms per attached session) rather than using a push API, does not implement hive links or image events, and yields to a real `dsh-go-bridge` when present. Sessions created through DSH Go's `open` are written to the same `opencode.db` as the web panel and remote ACP.
-- License: MIT (see `package.json`).
+## 项目结构
+
+```
+lib/                  Host 插件（路由、OpenCode 服务、SSE 事件桥、凭据、设置、DSH Go 桥）
+src/client/           浏览器端源码（prelude、i18n、api、ui、sidebar-nav、main-panel、settings-page、index）
+scripts/              构建、检查、安装、远程配置、冒烟脚本
+test/                 Node 测试（单元、集成、静态断言）
+docs/                 架构与接口文档
+vendor/               随仓库分发的 YAML 解析器
+```
+
+## 已知限制
+
+- OpenCode 事件流按 server 进程隔离；外部进程写入的变更通过兜底轮询同步，不是即时推送。
+- OpenCode 的权限确认（`permission.asked`）未在面板内弹出；阻塞在批准上的工具会显示为运行中，需在 OpenCode 侧处理。
+- 工具输出来自 OpenCode 消息内容，可能已被 OpenCode 截断。
+- 仅同步 API Key 类凭据；OAuth 集成只读。
+- DSH Go 桥仅覆盖 `acp:opencode`，通过约 450ms 轮询驱动；不支持蜂巢 link 与图片事件；单页消息/会话上限 200 条（OpenCode 接口限制）。
+- 侧边栏复用依赖 DSH 的 `[data-slot="sidebar.workspaces"]` 结构；未来 DSH 若调整内部 DOM/CSS 可能需要适配。
+
+## License
+
+[MIT](LICENSE)
