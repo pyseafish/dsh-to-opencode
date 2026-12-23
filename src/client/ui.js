@@ -293,12 +293,42 @@ function ocParseBlocks(text, keyPrefix, t) {
   return nodes;
 }
 
+// DSH's MarkdownText has two prop contracts depending on the host build:
+// - the runtime platform module takes `labels` and dereferences
+//   labels.code.copyLabel / copiedLabel / toolbarLabels and labels.footnotes;
+//   if labels is missing any fenced code block throws "reading 'code'".
+// - the newer ui-primitives package takes `codeLabels` = { copyLabel, copiedLabel }.
+// Pass both shapes so either host renders without crashing.
+function ocMarkdownLabels(lang) {
+  var copyLabel = ocI18nT("chat.copyCode", null, lang);
+  var copiedLabel = ocI18nT("chat.copied", null, lang);
+  return {
+    footnotes: ocI18nT("chat.footnotes", null, lang),
+    code: {
+      copyLabel: copyLabel,
+      copiedLabel: copiedLabel,
+      toolbarLabels: {
+        codeLabel: ocI18nT("chat.codeLabel", null, lang),
+        wrapLabel: ocI18nT("chat.wrapLabel", null, lang),
+        unwrapLabel: ocI18nT("chat.unwrapLabel", null, lang)
+      }
+    }
+  };
+}
+
 function OcMarkdown(props) {
   var t = props.t || ocI18nFallback;
   var text = props.text || "";
+  var lang = props.lang === "zh" ? "zh" : (props.lang === "en" ? "en" : ocI18nLang());
   // Reuse DSH's native markdown renderer (GFM + code highlighting + math)
   // when the host provides ui-primitives; fall back to the bundled renderer.
   var DshMarkdown = ocDshComponent("MarkdownText");
+  var labels = React.useMemo(function () {
+    return ocMarkdownLabels(lang);
+  }, [lang]);
+  var codeLabels = React.useMemo(function () {
+    return { copyLabel: labels.code.copyLabel, copiedLabel: labels.code.copiedLabel };
+  }, [labels]);
   var fallbackNodes = React.useMemo(function () {
     if (DshMarkdown) return null;
     return ocParseBlocks(text, "md", t);
@@ -308,7 +338,8 @@ function OcMarkdown(props) {
       h(DshMarkdown, {
         text: text,
         streaming: !!props.streaming,
-        codeLabels: { copyLabel: ocI18nT("chat.copyCode", null, props.lang || ocI18nLang()), copiedLabel: ocI18nT("chat.copied", null, props.lang || ocI18nLang()) }
+        labels: labels,
+        codeLabels: codeLabels
       })
     );
   }
@@ -506,7 +537,13 @@ function OcToolCard(props) {
     } else {
       if (inputObj && Json) {
         sections.push(h("div", { key: "in", className: "oc-tool-dsh-json", "data-oc-dsh-json": "1" },
-          h(Json, { label: t("tool.input"), payload: inputObj, defaultOpen: isShell ? false : status === "error" })
+          h(Json, {
+            label: t("tool.input"),
+            payload: inputObj,
+            defaultOpen: isShell ? false : status === "error",
+            // The runtime JsonBlock dereferences truncatedLabel for payloads over 20k chars.
+            truncatedLabel: function (total) { return t("tool.truncated", { count: String(total) }); }
+          })
         ));
       } else if (inputText) {
         sections.push(h("div", { key: "in" },

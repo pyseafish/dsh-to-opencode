@@ -141,7 +141,7 @@ F:\node.exe F:\opencode_dsh\scripts\configure-remote.mjs
 
 - **安装后侧边栏没有出现**：刷新 DSH 窗口（`Ctrl+R` / `⌘R`）或完整重启 DSH；profile 插件在启动/重载时加载。
 - **OpenCode 服务未就绪**：点击顶栏状态胶囊查看地址、端口和错误，可重试或重启服务；确认 `opencode` CLI 路径正确。
-- **打开 OpenCode 会话白屏**：确保使用最新构建（`lib/client.js` 与 `lib/*.js` 均已更新），刷新窗口或重启 DSH。
+- **打开 OpenCode 会话白屏**：已修复。DSH 运行时内置的 `MarkdownText` 需要 `labels` 契约（`labels.code.copyLabel/copiedLabel/toolbarLabels` 与 `labels.footnotes`），此前只传了新版 `codeLabels`，含代码块的会话在渲染时抛错并让 `main` slot 崩掉；现在两种契约都会传。更新后刷新窗口（`Ctrl+R`）或重启 DSH 即可。
 - **输入框里出现小蓝框**：该问题已修复（移除了 `textarea/input` 的内部 focus outline，改为容器级焦点样式）；请刷新窗口确保加载最新 bundle。
 - **其他进程产生的变更不同步**：OpenCode 事件流是进程级的；面板的兜底轮询（约 2–3 秒）会同步外部进程写入 `opencode.db` 的变更。
 - **DSH Go 里看不到 OpenCode 会话**：确认正在使用最新插件并重启过 DSH；插件加载后会提供 `/api/agentBackends/call`，可在 DSH Go 的 Agents 页查看 `acp:opencode`。
