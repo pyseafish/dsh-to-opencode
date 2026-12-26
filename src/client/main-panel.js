@@ -2070,4 +2070,48 @@ html[data-fullscreen] .oc-root{padding-top:0}
   .oc-model-btn{max-width:160px}
   .oc-dir-chip{max-width:140px}
 }
+
+/* ---------- responsive layout (panel-width aware) ----------
+   The panel is a DSH main slot: its usable width changes with the window
+   and with DSH's own side columns, so the layout reacts to the panel's
+   inline size (container queries) instead of the viewport width. */
+.oc-root{container-type:inline-size;container-name:ocpanel}
+.oc-header-left{min-width:0;overflow:hidden}
+.oc-header-right{min-width:0;flex:0 1 auto}
+.oc-brand{min-width:0}
+.oc-brand-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oc-dir-chip{min-width:0}
+.oc-dir-chip-text{min-width:0}
+.oc-model-btn{min-width:0}
+.oc-scroll-inner{min-width:0}
+.oc-body{min-width:0}
+@container ocpanel (max-width: 900px){
+  .oc-scroll-inner{padding:16px 18px 22px}
+  .oc-composer-wrap{padding:0 16px 12px}
+  .oc-keys-btn-label{display:none}
+  .oc-model-btn{max-width:220px}
+  .oc-viewtabs{padding:0 16px;gap:12px}
+  .oc-dir-chip{max-width:180px}
+}
+@container ocpanel (max-width: 680px){
+  .oc-scroll-inner{padding:12px 12px 18px}
+  .oc-composer-wrap{padding:0 10px 10px}
+  .oc-dir-chip-text{display:none}
+  .oc-brand-name{display:none}
+  .oc-status-label{display:none}
+  .oc-model-btn{max-width:170px}
+  .oc-header{height:46px;padding:0 10px 0 8px;gap:6px}
+  .oc-viewtabs{height:36px;padding:0 12px;gap:8px}
+  .oc-user-bubble{padding:9px 14px}
+}
+@container ocpanel (max-width: 520px){
+  .oc-model-btn-text{display:none}
+  .oc-model-btn{max-width:64px;padding:0 6px}
+  .oc-header{height:44px;padding:0 8px 0 6px}
+  .oc-scroll-inner{padding:10px 8px 16px}
+  .oc-composer{padding:6px 6px 5px}
+  .oc-composer-bar{min-height:32px}
+  .oc-viewtabs{gap:6px}
+  .oc-viewtab{padding:0 8px}
+}
 `);

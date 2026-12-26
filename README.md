@@ -10,10 +10,11 @@
 
 ## 功能特性
 
-- **复用 DSH 原生侧边栏**：在 DSH 自身侧边栏的会话区顶部提供 `dsh / opencode` 来源切换器。
+- **复用 DSH 原生侧边栏**：在 DSH 自身侧边栏的会话区顶部提供 `dsh / opencode` 来源切换器，选中项下方有一条蓝色指示线，切换时平滑滑动。
   - `dsh`：DSH 原生工作区和会话列表保持原样。
   - `opencode`：沿用 DSH 侧边栏的布局、字体、颜色、32px 行高、12px 圆角、图标和交互，展示 OpenCode 会话（按目录分组、搜索、新建、悬停菜单重命名/删除、忙碌状态圆点）。
   - 点击 OpenCode 会话直接在 OpenCode 主面板打开；来源选择会记住。
+- **随窗口自适应**：主面板按自身宽度（容器查询）调整，而不是只看窗口宽度——标题栏、目录/模型/密钥按钮、消息区留白和输入卡片都会逐级收窄，窄窗口下不会溢出。
 - **完整聊天面板**：使用 DSH 的 UI 原语与设计变量，支持 Markdown、代码块、终端输出（`TerminalBlock`）、推理过程折叠、工具调用折叠、上下文洞察（Token/缓存/费用/模型统计）、深浅主题。
 - **双向会话互通**：以 OpenCode 自己的 server 和 `opencode.db` 为单一事实源；在 OpenCode 原生客户端创建的会话会出现在 DSH 侧边栏，在 DSH 中新建/续聊的会话也会写回 OpenCode。
 - **实时同步**：Host 订阅 OpenCode SSE 事件流并通过长轮询推给面板；同时保留自动兜底轮询，兼容其他进程（原生客户端、remote ACP）写入的变更。
@@ -89,6 +90,7 @@ powershell -ExecutionPolicy Bypass -File F:\opencode_dsh\scripts\install-profile
 - `opencode` 模式下：
   - 会话按工作目录分组，点击文件夹行可展开/折叠；悬停文件夹行显示展开/折叠箭头。
   - 点击会话在右侧 OpenCode 主面板打开，继续发消息会续写同一个 OpenCode 会话。
+  - 同一列表下方还有 **DSH 会话** 分组：DSH 原生会话带 `DSH` 标记，点击后直接在 DSH 里打开并继续（历史与续聊都在 DSH 中进行），两类会话因此可以在同一处互相跳转。
   - 右上角搜索按钮可筛选会话，加号按钮新建 OpenCode 会话。
   - 悬停会话行出现 `…` 菜单，可重命名或删除；双击行标题也可重命名。
 - 来源选择保存在浏览器 `localStorage` 的 `opencode.sidebarSource`。

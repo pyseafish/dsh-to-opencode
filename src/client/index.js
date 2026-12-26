@@ -1,8 +1,12 @@
 // opencode browser entry (source: src/client/index.js)
 // Injects the stylesheet, registers the en/zh dictionaries and registers the
-// main panel, sidebar icon and settings section with DSH.
+// main panel, the native-sidebar session bridge and the settings section.
+//
+// The plugin deliberately does NOT register a `sidebar.panellist` entry: the
+// OpenCode surface lives in DSH's own sidebar (see src/client/sidebar-nav.js),
+// next to the native workspace/session list, instead of a second "OpenCode"
+// row in the upper panel list.
 
-const OPENCODE_FALLBACK_ICON_PATHS = ["M12 3.6c-4.7 0-8.4 3.2-8.4 7.2 0 2.2 1.1 4.2 2.9 5.5-.2 1.1-.8 2.2-1.7 3 1.7-.2 3.2-.8 4.4-1.7.9.2 1.9.4 2.8.4 4.7 0 8.4-3.2 8.4-7.2S16.7 3.6 12 3.6Z", "M8.2 10.9h.01", "M12 10.9h.01", "M15.8 10.9h.01"];
 
 const inject = ["slots", "locale", "configForms"];
 
@@ -37,28 +41,6 @@ function useOpenCodeSlotLang() {
     };
   }, []);
   return lang;
-}
-
-function SidebarIcon(props) {
-  var size = props && props.size ? Number(props.size) : 18;
-  if (!isFinite(size) || size <= 0) size = 18;
-  var active = !!(props && props.active);
-  var paths = OPENCODE_FALLBACK_ICON_PATHS.map(function (d, index) {
-    return h("path", { key: "p" + index, d: d });
-  });
-  return h("svg", {
-    width: size,
-    height: size,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: active ? 1.9 : 1.7,
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    "aria-hidden": "true",
-    focusable: "false",
-    "data-oc-sidebar-icon": "1"
-  }, paths);
 }
 
 function OpenCodeMainSlot(props) {
@@ -117,18 +99,10 @@ function apply(ctx) {
 
   try {
     ctx.effect(function () {
-      return ctx.slots.inject("sidebar.panellist", function () {
-        return ctx.slots.register({
-          name: "sidebar.panellist",
-          id: "opencode",
-          order: 20,
-          label: function () { return ctx.locale.bind(OPENCODE_NS)("nav.title"); },
-          locale: OPENCODE_NS
-        }, SidebarIcon);
-      });
-    }, OPENCODE_NS + ":sidebar");
+      return ocAttachDshSessions(ctx);
+    }, OPENCODE_NS + ":dsh-sessions");
   } catch (error) {
-    console.warn("[opencode] sidebar icon registration failed:", error);
+    console.warn("[opencode] DSH session bridge unavailable:", error);
   }
 
   try {

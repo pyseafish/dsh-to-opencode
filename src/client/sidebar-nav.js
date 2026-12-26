@@ -81,6 +81,77 @@ function ocNavUseState() {
   return snapshot;
 }
 
+// ---------- DSH native sessions (read + continue in DSH) ----------
+
+var OC_DSH_SESSIONS = { rows: [], open: null, listeners: [] };
+
+function ocDshSessionsPublish(rows, open) {
+  OC_DSH_SESSIONS.rows = Array.isArray(rows) ? rows : [];
+  if (open) OC_DSH_SESSIONS.open = open;
+  var list = OC_DSH_SESSIONS.listeners.slice();
+  for (var i = 0; i < list.length; i++) {
+    try { list[i](OC_DSH_SESSIONS.rows); } catch (error) { /* listener errors must not break others */ }
+  }
+}
+
+function ocDshSessionsSubscribe(listener) {
+  OC_DSH_SESSIONS.listeners.push(listener);
+  return function () {
+    var index = OC_DSH_SESSIONS.listeners.indexOf(listener);
+    if (index >= 0) OC_DSH_SESSIONS.listeners.splice(index, 1);
+  };
+}
+
+function ocDshOpenSession(sessionId) {
+  try {
+    var opener = OC_DSH_SESSIONS.open;
+    if (opener && typeof opener.openSession === "function") {
+      opener.openSession(sessionId);
+      return true;
+    }
+  } catch (error) { /* the DSH UI keeps its current session */ }
+  return false;
+}
+
+// Read DSH's own session catalog from the client session service so the
+// OpenCode source can also open (and continue) native DSH conversations.
+function ocAttachDshSessions(ctx) {
+  if (!ctx || typeof ctx.inject !== "function") return;
+  try {
+    ctx.inject(["sessions", "uiWorkspace"], function (scope) {
+      var store = scope && scope.sessions ? scope.sessions.list : null;
+      var opener = scope ? scope.uiWorkspace : null;
+      function read() {
+        var rows = [];
+        try {
+          var snap = store && typeof store.getSnapshot === "function" ? store.getSnapshot() : null;
+          var byId = snap && snap.byId ? snap.byId : null;
+          if (byId) {
+            var ids = Array.isArray(snap.ids) && snap.ids.length ? snap.ids : Object.keys(byId);
+            for (var i = 0; i < ids.length; i++) {
+              var row = byId[ids[i]];
+              if (!row || row.archived || row.blank) continue;
+              rows.push({
+                id: row.id,
+                title: row.title || "",
+                directory: row.cwd || "",
+                updated: row.updatedAt || row.createdAt || 0,
+                running: !!row.running
+              });
+            }
+          }
+        } catch (error) { rows = []; }
+        rows.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
+        ocDshSessionsPublish(rows, opener);
+      }
+      if (store && typeof store.subscribe === "function") {
+        try { store.subscribe(read); } catch (error) { /* optional */ }
+      }
+      read();
+    });
+  } catch (error) { /* DSH session services are optional */ }
+}
+
 function ocNavSource() {
   return OC_NAV.source;
 }
@@ -239,6 +310,9 @@ function OpenCodeSidebarBridge(props) {
   var lang = props && (props.lang === "zh" || props.lang === "en") ? props.lang : ocI18nLang();
   var t = ocMakeT(props, lang);
   var nav = ocNavUseState();
+  // The active source is read before the effects so their dependency list
+  // sees the current value (var hoisting would otherwise hide it).
+  var source = nav.source;
 
   var hostState = React.useState(null);
   var host = hostState[0];
@@ -270,6 +344,54 @@ function OpenCodeSidebarBridge(props) {
   var searchInputRef = React.useRef(null);
   var renameInputRef = React.useRef(null);
   var menuRef = React.useRef(null);
+  var sourceRef = React.useRef(null);
+  var sourceBtnDshRef = React.useRef(null);
+  var sourceBtnOpenCodeRef = React.useRef(null);
+  var dshRowsState = React.useState(function () { return OC_DSH_SESSIONS.rows; });
+  var dshRows = dshRowsState[0];
+  var setDshRows = dshRowsState[1];
+  var indicatorState = React.useState({ left: 0, width: 0, ready: false });
+  var indicator = indicatorState[0];
+  var setIndicator = indicatorState[1];
+
+  // Native DSH sessions are read from DSH's own client services so the
+  // OpenCode source can open (and continue) them without leaving DSH.
+  React.useEffect(function () {
+    function sync(rows) { setDshRows(rows); }
+    var off = ocDshSessionsSubscribe(sync);
+    sync(OC_DSH_SESSIONS.rows);
+    return off;
+  }, []);
+
+  // The blue source indicator slides under the active tab; it is measured so
+  // it stays correct while the sidebar (and the window) is resized.
+  React.useLayoutEffect(function () {
+    function measure() {
+      var container = sourceRef.current;
+      var active = source === "opencode" ? sourceBtnOpenCodeRef.current : sourceBtnDshRef.current;
+      if (!container || !active) return;
+      var width = active.offsetWidth;
+      var left = active.offsetLeft;
+      setIndicator(function (prev) {
+        if (prev.ready && Math.abs(prev.left - left) < 0.5 && Math.abs(prev.width - width) < 0.5) return prev;
+        return { left: left, width: width, ready: true };
+      });
+    }
+    measure();
+    var container = sourceRef.current;
+    var observer = null;
+    try {
+      if (container && typeof ResizeObserver === "function") {
+        observer = new ResizeObserver(function () { measure(); });
+        observer.observe(container);
+      }
+    } catch (error) { observer = null; }
+    if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", measure);
+    return function () {
+      if (observer) { try { observer.disconnect(); } catch (error) { /* ignore */ } }
+      if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("resize", measure);
+    };
+  }, [source, host]);
 
   // Mount a stable portal host as the first child of DSH's sidebar workspaces
   // slot wrapper. The wrapper uses `display: contents`, so our host is a flex
@@ -524,14 +646,87 @@ function OpenCodeSidebarBridge(props) {
     );
   }
 
-  var source = nav.source;
   var sessions = Array.isArray(nav.sessions) ? nav.sessions : [];
-  var groups = source === "opencode" ? ocSideGroupSessions(sessions, search) : [];
   var query = String(search || "").trim();
   var total = sessions.length;
 
-  var switcher = h("div", { className: "oc-side-source", role: "tablist", "aria-label": t("side.source.aria"), "data-oc-side-source": source },
+  // One group renderer for both sources: DSH-native sessions and OpenCode
+  // sessions share the directory grouping and the same DSH-styled rows.
+  function renderGroups(items, kind) {
+    var out = [];
+    var groups = ocSideGroupSessions(items, query);
+    for (var gi = 0; gi < groups.length; gi++) {
+      var group = groups[gi];
+      var isUngrouped = group.key === "__ungrouped__";
+      var label = isUngrouped ? t("side.group.ungrouped") : (ocBasename(group.dir) || group.dir || t("side.group.ungrouped"));
+      var isCollapsed = !!collapsed[group.key];
+      var groupActive = group.rows.some(function (r) { return r && r.id === nav.activeId; });
+      out.push(h("div", {
+        key: (kind === "dsh" ? "dsh-g:" : "g:") + group.key,
+        className: ocCls("oc-side-group", isCollapsed && "is-collapsed"),
+        "data-oc-side-group": group.key,
+        "data-oc-side-group-source": kind,
+        role: "treeitem",
+        "aria-expanded": isCollapsed ? "false" : "true",
+        title: isUngrouped ? label : group.dir,
+        onClick: function () { toggleGroup(group.key); }
+      },
+        h("span", { className: ocCls("oc-side-group-slot oc-side-folder", groupActive && "is-active") },
+          ocSideIcon(isCollapsed ? "IconFolderClose16" : "IconFolderOpen16", "folder", 16)
+        ),
+        h("span", { className: "oc-side-group-slot oc-side-chevron" },
+          ocSideIcon("IconTriangleRightFill14", "chevronRight", 14, ocCls("oc-side-arrow", !isCollapsed && "is-open"))
+        ),
+        h("span", { className: "oc-side-group-title" }, label)
+      ));
+      if (!isCollapsed) {
+        for (var ri = 0; ri < group.rows.length; ri++) {
+          out.push(kind === "dsh" ? renderDshRow(group.rows[ri]) : renderRow(group.rows[ri]));
+        }
+      }
+    }
+    return out;
+  }
+
+  function renderDshRow(row) {
+    var title = row.title || t("side.untitled");
+    var stamp = ocRelativeTime(row.updated, lang, t);
+    return h("div", {
+      key: row.id,
+      className: ocCls("oc-side-row", "is-dsh"),
+      "data-oc-side-dsh-session": row.id,
+      role: "treeitem",
+      title: title,
+      onClick: function () { ocDshOpenSession(row.id); }
+    },
+      h("span", { className: "oc-side-row-slot" },
+        row.busy ? h("span", { className: "oc-side-row-busy", title: t("side.busy"), "aria-label": t("side.busy") }) : null
+      ),
+      h("span", { className: "oc-side-row-title" }, title),
+      h("span", { className: "oc-side-row-badge" }, t("side.badge.dsh")),
+      h("span", { className: "oc-side-row-time" }, stamp)
+    );
+  }
+
+  var switcher = h("div", {
+    ref: sourceRef,
+    className: "oc-side-source",
+    role: "tablist",
+    "aria-label": t("side.source.aria"),
+    "data-oc-side-source": source
+  },
+    h("span", {
+      className: "oc-side-source-indicator",
+      "aria-hidden": "true",
+      "data-oc-side-indicator": "1",
+      style: {
+        transform: "translateX(" + indicator.left + "px)",
+        width: indicator.width + "px",
+        opacity: indicator.ready ? "1" : "0"
+      }
+    }),
     h("button", {
+      ref: sourceBtnDshRef,
       type: "button", role: "tab", "aria-selected": source === "dsh" ? "true" : "false",
       className: ocCls("oc-side-source-btn", source === "dsh" && "is-active"),
       "data-oc-side-source-btn": "dsh",
@@ -539,6 +734,7 @@ function OpenCodeSidebarBridge(props) {
       onClick: function () { pickSource("dsh"); }
     }, t("side.source.dsh")),
     h("button", {
+      ref: sourceBtnOpenCodeRef,
       type: "button", role: "tab", "aria-selected": source === "opencode" ? "true" : "false",
       className: ocCls("oc-side-source-btn", source === "opencode" && "is-active"),
       "data-oc-side-source-btn": "opencode",
@@ -559,36 +755,21 @@ function OpenCodeSidebarBridge(props) {
       ));
     } else if (!total) {
       rows.push(h("div", { key: "empty", className: "oc-side-state" }, t("side.empty")));
-    } else if (!groups.length) {
-      rows.push(h("div", { key: "nomatch", className: "oc-side-state" }, t("side.noMatch", { query: query })));
     } else {
-      for (var gi = 0; gi < groups.length; gi++) {
-        var group = groups[gi];
-        var isUngrouped = group.key === "__ungrouped__";
-        var label = isUngrouped ? t("side.group.ungrouped") : (ocBasename(group.dir) || group.dir || t("side.group.ungrouped"));
-        var isCollapsed = !!collapsed[group.key];
-        var groupActive = group.rows.some(function (r) { return r && r.id === nav.activeId; });
-        rows.push(h("div", {
-          key: "g:" + group.key,
-          className: ocCls("oc-side-group", isCollapsed && "is-collapsed"),
-          "data-oc-side-group": group.key,
-          role: "treeitem",
-          "aria-expanded": isCollapsed ? "false" : "true",
-          title: isUngrouped ? label : group.dir,
-          onClick: function () { toggleGroup(group.key); }
-        },
-          h("span", { className: ocCls("oc-side-group-slot oc-side-folder", groupActive && "is-active") },
-            ocSideIcon(isCollapsed ? "IconFolderClose16" : "IconFolderOpen16", "folder", 16)
-          ),
-          h("span", { className: "oc-side-group-slot oc-side-chevron" },
-            ocSideIcon("IconTriangleRightFill14", "chevronRight", 14, ocCls("oc-side-arrow", !isCollapsed && "is-open"))
-          ),
-          h("span", { className: "oc-side-group-title" }, label)
-        ));
-        if (!isCollapsed) {
-          for (var ri = 0; ri < group.rows.length; ri++) rows.push(renderRow(group.rows[ri]));
-        }
-      }
+      var openCodeGroups = renderGroups(sessions, "opencode");
+      for (var og = 0; og < openCodeGroups.length; og++) rows.push(openCodeGroups[og]);
+    }
+    if (!total && !dshRows.length) {
+      rows.push(h("div", { key: "nomatch", className: "oc-side-state" }, t("side.noMatch", { query: query })));
+    }
+    // Native DSH sessions stay readable and continuable from the same list.
+    if (dshRows.length) {
+      rows.push(h("div", { key: "dsh-head", className: "oc-side-subhead", role: "presentation" },
+        h("span", { className: "oc-side-subhead-label" }, t("side.dshSessions")),
+        h("span", { className: "oc-side-subhead-count" }, String(dshRows.length))
+      ));
+      var dshGroups = renderGroups(dshRows, "dsh");
+      for (var dg = 0; dg < dshGroups.length; dg++) rows.push(dshGroups[dg]);
     }
 
     var head = h("div", { className: ocCls("oc-side-section", searchOpen && "is-search") },
@@ -675,10 +856,16 @@ ocAddStyles(`
 .oc-side-root button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 .oc-side-root button:focus:not(:focus-visible){outline:none}
 .oc-side-icon-svg{display:block;flex:none}
-.oc-side-source{display:flex;align-items:center;gap:2px;flex:none;margin:2px 2px 4px;padding:0}
-.oc-side-source-btn{flex:1 1 0;min-width:0;height:36px;padding:7px 8px;border:0;border-radius:var(--dsw-radius-md,12px);background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:14px;font-weight:400;line-height:22px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .12s var(--ds-ease-in-out),color .12s var(--ds-ease-in-out)}
+.oc-side-source{position:relative;display:flex;align-items:center;gap:2px;flex:none;margin:2px 2px 4px;padding:0}
+.oc-side-source-btn{position:relative;z-index:1;flex:1 1 0;min-width:0;height:36px;padding:7px 8px;border:0;border-radius:var(--dsw-radius-md,12px);background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:14px;font-weight:400;line-height:22px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s var(--ds-ease-in-out),color .15s var(--ds-ease-in-out)}
 .oc-side-source-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .oc-side-source-btn.is-active{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.oc-side-source-indicator{position:absolute;left:0;bottom:-1px;height:2px;width:0;border-radius:2px;background:var(--dsw-alias-state-business-primary,#4176e6);pointer-events:none;transition:transform .3s var(--ds-ease-in-out),width .3s var(--ds-ease-in-out),opacity .18s var(--ds-ease-in-out);z-index:2}
+.oc-side-subhead{display:flex;align-items:center;gap:6px;height:28px;margin:10px 4px 2px;padding-left:4px;border-top:.5px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
+.oc-side-subhead-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oc-side-subhead-count{flex:none;font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption);font-variant-numeric:tabular-nums}
+.oc-side-row-badge{flex:none;height:16px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:16px;letter-spacing:.02em}
+.oc-side-row:hover .oc-side-row-badge{background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover))}
 .oc-side-opencode{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0}
 .oc-side-section{display:flex;align-items:center;justify-content:flex-end;gap:4px;flex:none;height:36px;margin:2px -4px 4px 0;padding-left:4px;border-radius:var(--dsw-radius-md,12px);color:var(--dsw-alias-label-tertiary);overflow:hidden}
 .oc-side-section-label{flex:none;min-width:0;max-width:45%;overflow:hidden;white-space:nowrap;font-size:14px;line-height:20px;transition:max-width .18s var(--ds-ease-in-out),margin-right .18s var(--ds-ease-in-out),opacity .12s var(--ds-ease-in-out),visibility 0s linear}

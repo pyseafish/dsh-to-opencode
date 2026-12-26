@@ -42,6 +42,11 @@ test('DSH sidebar integration is wired through the native sidebar, not a second 
   assert.match(index, /sidebar\.footer\.action/)
   assert.match(index, /id:\s*"opencode-sidebar-source"/)
   assert.match(index, /OpenCodeSidebarBridge/)
+  // The plugin no longer adds its own row to DSH's upper panel list; the
+  // OpenCode surface lives in DSH's native sidebar instead.
+  assert.equal(index.includes('ctx.slots.inject("sidebar.panellist"'), false, 'the sidebar panel entry must be removed')
+  assert.equal(index.includes('SidebarIcon'), false, 'the standalone sidebar icon must be removed')
+  assert.ok(index.includes('ocAttachDshSessions(ctx)'), 'the native DSH session bridge must be attached')
 
   const nav = read('src/client/sidebar-nav.js')
   for (const marker of ['data-oc-side-source', 'data-slot="sidebar.workspaces"', '[data-oc-source="opencode"]', 'ocNavSelectSession', 'selectPanel("opencode")', 'sidebarSource', 'data-oc-side-list', 'data-oc-side-session', 'data-oc-side-new']) {
@@ -60,6 +65,24 @@ test('DSH sidebar integration is wired through the native sidebar, not a second 
   assert.match(nav, /IconSearchOutline16/)
   assert.match(nav, /IconEllipsisOutline16/)
   assert.match(nav, /ocDshComponent\("Menu"\)/)
+  // The source switcher draws a sliding blue indicator under the active tab.
+  assert.match(nav, /oc-side-source-indicator/)
+  assert.match(nav, /data-oc-side-indicator/)
+  assert.ok(nav.includes('translateX('), 'the indicator slides with a transform')
+  assert.match(nav, /ResizeObserver/)
+  assert.ok(nav.includes('background:var(--dsw-alias-state-business-primary'), 'the indicator uses DSH blue')
+  assert.ok(nav.includes('transition:transform .3s'), 'the indicator animates')
+  // Native DSH sessions are readable (and continuable) from the same list.
+  assert.match(nav, /ocAttachDshSessions/)
+  assert.match(nav, /uiWorkspace/)
+  assert.match(nav, /openSession/)
+  assert.match(nav, /data-oc-side-dsh-session/)
+  assert.match(nav, /side\.dshSessions/)
+  assert.match(nav, /side\.badge\.dsh/)
+  // The panel reacts to its own inline size, not only to the viewport.
+  assert.match(main, /container-type:inline-size/)
+  assert.ok(main.includes('@container ocpanel (max-width: 900px)'))
+  assert.ok(main.includes('@container ocpanel (max-width: 520px)'))
   // The focus outline must not draw a small blue box inside the composer textarea.
   assert.match(nav, /\.oc-side-source-btn\{[^}]*height:36px/)
   assert.match(nav, /\.oc-side-source-btn\.is-active\{background:var\(--dsw-alias-interactive-bg-hover\)/)
