@@ -132,3 +132,19 @@ function ocApiKeysSync(provider) {
 function ocApiKeysUse(provider, source) {
   return ocApiRequest("POST", "/keys/use", { provider: provider, source: source });
 }
+
+// DSH <-> OpenCode shared conversation interop (Host side routes).
+// ocApiInteropLinks() -> { ok, links: { [dshSessionId]: { dshSessionId, sessionId, title, directory, updated, importedAt, sourceUpdatedAt, sourceSeq, messageCount, sourceFileFound, sourceChanged } } }
+function ocApiInteropLinks() {
+  return ocApiRequest("GET", "/interop/links");
+}
+
+// Importing is idempotent: a linked session is returned unless options.force === true.
+// Resolves to { ok, linked:true, alreadyLinked, sourceChanged, refreshed, link, session, stats?, backup? }.
+function ocApiInteropImport(sessionId, options) {
+  var opts = options || {};
+  var payload = { sessionId: sessionId };
+  if (typeof opts.directory === "string" && opts.directory) payload.directory = opts.directory;
+  if (opts.force === true) payload.force = true;
+  return ocApiRequest("POST", "/interop/import", payload);
+}

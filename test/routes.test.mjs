@@ -25,6 +25,8 @@ const EXPECTED_ROUTES = [
   ['/api/opencode/keys/sync', ['POST']],
   ['/api/opencode/keys/use', ['POST']],
   ['/api/opencode/keys/refresh', ['POST']],
+  ['/api/opencode/interop/links', ['GET']],
+  ['/api/opencode/interop/import', ['POST']],
 ]
 
 function tempDir(t) {
@@ -110,13 +112,13 @@ function byPath(routes, routePath) {
   return found
 }
 
-test('apply registers the 16 /api/opencode routes with the documented paths and methods', (t) => {
+test('apply registers the 18 /api/opencode routes with the documented paths and methods', (t) => {
   const dir = tempDir(t)
   const fake = makeCtx()
   apply(fake.ctx, rawConfigFor(dir))
   assert.equal(pluginName, 'opencode')
   assert.ok(Config && (typeof Config === 'function' || typeof Config === 'object'))
-  assert.equal(fake.routes.length, 16)
+  assert.equal(fake.routes.length, 18)
   assert.deepEqual(fake.routes.map((r) => [r.path, r.methods]), EXPECTED_ROUTES)
   for (const route of fake.routes) {
     assert.equal(route.requestBody, 'buffered', route.path + ' requestBody')

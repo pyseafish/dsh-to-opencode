@@ -25,6 +25,7 @@ var OC_NAV = {
   sessions: [],
   sessionsLoading: false,
   sessionsError: "",
+  links: {},
   loaded: false,
   phase: "loading",
   activeId: null,
@@ -35,7 +36,7 @@ var OC_NAV = {
   listeners: []
 };
 
-var OC_NAV_FETCH = { busy: false };
+var OC_NAV_FETCH = { busy: false, linksBusy: false };
 
 function ocNavSnapshot() {
   return {
@@ -43,6 +44,7 @@ function ocNavSnapshot() {
     sessions: OC_NAV.sessions,
     sessionsLoading: OC_NAV.sessionsLoading,
     sessionsError: OC_NAV.sessionsError,
+    links: OC_NAV.links,
     loaded: OC_NAV.loaded,
     phase: OC_NAV.phase,
     activeId: OC_NAV.activeId,
@@ -205,6 +207,9 @@ function ocNavRefreshSessions() {
     OC_NAV.sessionsError = "";
     OC_NAV.loaded = true;
     ocNavEmit();
+    // Pick up DSH <-> OpenCode links after the session list settles so rows
+    // can show the linked badge and the continue action.
+    if (typeof ocApiInteropLinks === "function") ocNavRefreshInteropLinks();
     return list;
   }, function (error) {
     OC_NAV_FETCH.busy = false;
@@ -214,6 +219,32 @@ function ocNavRefreshSessions() {
     ocNavEmit();
     return null;
   });
+}
+
+
+// DSH <-> OpenCode interop links (host route /api/opencode/interop/links).
+// Kept in the shared store so every sidebar render can label DSH rows that
+// already have an OpenCode continuation without refetching per row.
+function ocNavRefreshInteropLinks() {
+  if (OC_NAV_FETCH.linksBusy || typeof ocApiInteropLinks !== "function") return Promise.resolve(null);
+  OC_NAV_FETCH.linksBusy = true;
+  return ocApiInteropLinks().then(function (data) {
+    OC_NAV_FETCH.linksBusy = false;
+    OC_NAV.links = data && data.links && typeof data.links === "object" ? data.links : {};
+    ocNavEmit();
+    return OC_NAV.links;
+  }, function () {
+    OC_NAV_FETCH.linksBusy = false;
+    return null;
+  });
+}
+
+function ocNavRememberLink(link) {
+  if (!link || !link.dshSessionId) return;
+  var next = Object.assign({}, OC_NAV.links || {});
+  next[link.dshSessionId] = link;
+  OC_NAV.links = next;
+  ocNavEmit();
 }
 
 function ocNavSelectSession(row) {
@@ -306,6 +337,74 @@ function ocSideIcon(name, fallbackName, size, className) {
   return ocIcon(fallbackName || "chat", size || 16, ocCls("oc-side-icon-svg", className));
 }
 
+// ---------- DSH sidebar geometry (responsive shell) ----------
+// The sidebar starts wide, collapses into an icon rail and finally slides
+// off-canvas (<=760px). We read the real layout of the workspaces region
+// instead of guessing from the viewport so the OpenCode drawer and the
+// switcher always agree with what DSH is actually showing.
+function ocSidebarRegionEl() {
+  if (typeof document === "undefined" || typeof document.querySelector !== "function") return null;
+  var node = document.querySelector('[data-slot="sidebar.workspaces"]');
+  while (node && node !== document.body && node.nodeType === 1) {
+    var style = null;
+    try { style = window.getComputedStyle(node); } catch (error) { style = null; }
+    if (!style || style.display !== "contents") {
+      var rect = node.getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0) return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+function ocSidebarIsNarrow() {
+  var region = ocSidebarRegionEl();
+  if (!region) return true;
+  var rect = region.getBoundingClientRect();
+  return rect.width < 240 || rect.left < -40;
+}
+function ocSidebarObserve(callback) {
+  if (typeof window === "undefined" || typeof callback !== "function") return function () {};
+  var last = ocSidebarIsNarrow();
+  var raf = 0;
+  var stopped = false;
+  var region = null;
+  var ro = null;
+  var timers = [];
+  function read() {
+    if (stopped) return;
+    var next = ocSidebarIsNarrow();
+    if (next === last) return;
+    last = next;
+    try { callback(next); } catch (error) { /* ignore */ }
+  }
+  function schedule() {
+    if (stopped || raf) return;
+    raf = requestAnimationFrame(function () { raf = 0; read(); });
+  }
+  function observeRegion() {
+    if (typeof ResizeObserver !== "function") return;
+    var found = ocSidebarRegionEl();
+    if (!found || found === region) return;
+    if (ro) { try { ro.disconnect(); } catch (error) { /* ignore */ } }
+    region = found;
+    try { ro = new ResizeObserver(schedule); ro.observe(found); } catch (error) { ro = null; }
+  }
+  observeRegion();
+  window.addEventListener("resize", schedule);
+  document.addEventListener("click", function () {
+    [40, 160, 360, 640].forEach(function (ms) { timers.push(setTimeout(read, ms)); });
+  }, true);
+  var poll = setInterval(function () { observeRegion(); read(); }, 200);
+  return function () {
+    stopped = true;
+    window.removeEventListener("resize", schedule);
+    if (raf) cancelAnimationFrame(raf);
+    clearInterval(poll);
+    timers.forEach(clearTimeout);
+    if (ro) { try { ro.disconnect(); } catch (error) { /* ignore */ } }
+  };
+}
+
 function OpenCodeSidebarBridge(props) {
   var lang = props && (props.lang === "zh" || props.lang === "en") ? props.lang : ocI18nLang();
   var t = ocMakeT(props, lang);
@@ -341,6 +440,9 @@ function OpenCodeSidebarBridge(props) {
   var noticeState = React.useState("");
   var notice = noticeState[0];
   var setNotice = noticeState[1];
+  var importBusyState = React.useState(null);
+  var importBusyId = importBusyState[0];
+  var setImportBusyId = importBusyState[1];
   var searchInputRef = React.useRef(null);
   var renameInputRef = React.useRef(null);
   var menuRef = React.useRef(null);
@@ -370,8 +472,12 @@ function OpenCodeSidebarBridge(props) {
       var container = sourceRef.current;
       var active = source === "opencode" ? sourceBtnOpenCodeRef.current : sourceBtnDshRef.current;
       if (!container || !active) return;
-      var width = active.offsetWidth;
-      var left = active.offsetLeft;
+      // getBoundingClientRect keeps sub-pixel precision (offsetLeft rounds to an
+      // integer and can leave the underline up to 1px off in narrow layouts).
+      var containerRect = container.getBoundingClientRect();
+      var activeRect = active.getBoundingClientRect();
+      var width = activeRect.width;
+      var left = activeRect.left - containerRect.left - container.clientLeft;
       setIndicator(function (prev) {
         if (prev.ready && Math.abs(prev.left - left) < 0.5 && Math.abs(prev.width - width) < 0.5) return prev;
         return { left: left, width: width, ready: true };
@@ -384,25 +490,37 @@ function OpenCodeSidebarBridge(props) {
       if (container && typeof ResizeObserver === "function") {
         observer = new ResizeObserver(function () { measure(); });
         observer.observe(container);
+        var activeBtn = source === "opencode" ? sourceBtnOpenCodeRef.current : sourceBtnDshRef.current;
+        if (activeBtn) observer.observe(activeBtn);
       }
     } catch (error) { observer = null; }
     if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", measure);
+    // Web fonts can settle after first paint; re-measure once they are ready.
+    try {
+      if (typeof document !== "undefined" && document.fonts && document.fonts.ready && document.fonts.ready.then) {
+        document.fonts.ready.then(function () { measure(); }, function () { /* ignore */ });
+      }
+    } catch (error) { /* ignore */ }
     return function () {
       if (observer) { try { observer.disconnect(); } catch (error) { /* ignore */ } }
       if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("resize", measure);
     };
   }, [source, host]);
 
-  // Mount a stable portal host as the first child of DSH's sidebar workspaces
-  // slot wrapper. The wrapper uses `display: contents`, so our host is a flex
-  // sibling of the native WorkspaceBrowser and shares its layout/theme.
+  // Mount a stable portal host: inside DSH's sidebar workspaces slot wrapper
+  // when the sidebar is visible (wide layout), or inside the OpenCode
+  // slide-over drawer when DSH has collapsed / hidden its sidebar. The DSH
+  // wrapper uses `display: contents`, so the host is a flex sibling of the
+  // native WorkspaceBrowser and shares its layout/theme.
   React.useEffect(function () {
     if (!OC_REACT_DOM || typeof document === "undefined") return;
     var active = true;
     var wrapper = null;
     var hostEl = null;
+    var surface = "";
     var observer = null;
     var timer = null;
+    var stopSide = null;
     function detach() {
       if (wrapper) {
         try { wrapper.removeAttribute("data-oc-source"); } catch (error) { /* ignore */ }
@@ -412,17 +530,29 @@ function OpenCodeSidebarBridge(props) {
       }
       wrapper = null;
       hostEl = null;
+      surface = "";
+    }
+    function target() {
+      if (ocSidebarIsNarrow()) {
+        var drawerSlot = document.querySelector("[data-oc-drawer-slot]");
+        if (drawerSlot) return { parent: drawerSlot, surface: "drawer" };
+      }
+      var slot = document.querySelector('[data-slot="sidebar.workspaces"]');
+      if (slot) return { parent: slot, surface: "sidebar" };
+      return null;
     }
     function ensure() {
       if (!active) return;
-      var found = document.querySelector('[data-slot="sidebar.workspaces"]');
-      if (!found) return;
-      if (found === wrapper && hostEl && hostEl.parentNode === found) return;
+      var next = target();
+      if (!next) return;
+      if (next.parent === wrapper && next.surface === surface && hostEl && hostEl.parentNode === next.parent && hostEl.isConnected) return;
       detach();
-      wrapper = found;
+      wrapper = next.parent;
+      surface = next.surface;
       hostEl = document.createElement("div");
       hostEl.className = "oc-sidebar-portal-host";
       hostEl.setAttribute("data-oc-side-host", "1");
+      hostEl.setAttribute("data-oc-surface", surface);
       hostEl.setAttribute("data-oc-source", OC_NAV.source);
       wrapper.insertBefore(hostEl, wrapper.firstChild);
       setHost(hostEl);
@@ -430,17 +560,20 @@ function OpenCodeSidebarBridge(props) {
     ensure();
     try {
       observer = new MutationObserver(function () {
-        if (!hostEl || !hostEl.isConnected) ensure();
+        if (!active) return;
+        if (!hostEl || !hostEl.isConnected) { ensure(); return; }
+        // The drawer slot appears when the OpenCode panel mounts; adopt it.
+        if (hostEl.getAttribute("data-oc-surface") !== "drawer" && document.querySelector("[data-oc-drawer-slot]")) ensure();
       });
       if (document.body) observer.observe(document.body, { childList: true, subtree: true });
     } catch (error) { observer = null; }
-    timer = setInterval(function () {
-      if (!hostEl || !hostEl.isConnected) ensure();
-    }, 800);
+    timer = setInterval(ensure, 800);
+    stopSide = ocSidebarObserve(function () { ensure(); });
     return function () {
       active = false;
       if (observer) { try { observer.disconnect(); } catch (error) { /* ignore */ } }
       if (timer) clearInterval(timer);
+      if (stopSide) { try { stopSide(); } catch (error) { /* ignore */ } }
       detach();
       setHost(null);
     };
@@ -449,8 +582,16 @@ function OpenCodeSidebarBridge(props) {
   React.useEffect(function () {
     if (!host) return;
     try { host.setAttribute("data-oc-source", nav.source); } catch (error) { /* ignore */ }
-    if (host.parentNode) {
-      try { host.parentNode.setAttribute("data-oc-source", nav.source); } catch (error) { /* ignore */ }
+    var parent = host.parentNode;
+    if (!parent) return;
+    // Only the DSH sidebar wrapper reacts to data-oc-source (to hide the
+    // native browser). Never leave that attribute on the drawer slot.
+    var isDshSidebar = false;
+    try { isDshSidebar = parent.getAttribute("data-slot") === "sidebar.workspaces"; } catch (error) { isDshSidebar = false; }
+    if (isDshSidebar) {
+      try { parent.setAttribute("data-oc-source", nav.source); } catch (error) { /* ignore */ }
+    } else if (typeof parent.removeAttribute === "function") {
+      try { parent.removeAttribute("data-oc-source"); } catch (error) { /* ignore */ }
     }
   }, [host, nav.source]);
 
@@ -550,6 +691,62 @@ function OpenCodeSidebarBridge(props) {
       ocNavDeleteLocal(row.id);
     } catch (error) {
       setNotice(t("side.deleteFailed", { message: ocStringifyError(error) }));
+    }
+  }
+
+  function ocInteropErrorText(error) {
+    var code = error && error.code;
+    if (code === "IMPORT_HAS_CONTINUATION" || code === "IMPORT_CONFLICT") return t("side.continueConflict");
+    if (code === "DSH_SESSION_NOT_FOUND") return t("side.continueMissing");
+    if (code === "DSH_SESSION_EMPTY") return t("side.continueEmpty");
+    return ocStringifyError(error);
+  }
+
+  function openLinkedDsh(link) {
+    if (!link || !link.sessionId) return;
+    setMenuId(null);
+    setNotice("");
+    ocNavSetSource("opencode");
+    ocNavRefreshSessions();
+    ocNavSelectSession({
+      id: link.sessionId,
+      title: link.title || t("side.untitled"),
+      directory: link.directory || "",
+      updated: link.updated || Date.now()
+    });
+  }
+
+  // Import a DSH conversation into OpenCode once, then open the returned
+  // OpenCode session here. The host import is idempotent, so a double click
+  // can never create two continuations; the pending guard also disables it.
+  async function continueDshInOpenCode(row) {
+    if (!row || !row.id || importBusyId || typeof ocApiInteropImport !== "function") return;
+    setMenuId(null);
+    setNotice("");
+    setImportBusyId(row.id);
+    try {
+      var result = await ocApiInteropImport(row.id, { directory: row.directory });
+      var link = result && result.link;
+      if (!link && result && result.session && result.session.id) {
+        link = {
+          dshSessionId: row.id,
+          sessionId: result.session.id,
+          title: result.session.title || row.title || "",
+          directory: result.session.directory || row.directory || "",
+          updated: result.session.updated || Date.now()
+        };
+      }
+      if (!link || !link.sessionId) throw new Error("missing link");
+      link = Object.assign({ dshSessionId: row.id }, link);
+      ocNavRememberLink(link);
+      try { await ocNavRefreshSessions(); } catch (error) { /* list refresh is best effort */ }
+      try { await ocNavRefreshInteropLinks(); } catch (error) { /* links refresh is best effort */ }
+      ocNavSetSource("opencode");
+      openLinkedDsh(link);
+    } catch (error) {
+      setNotice(t("side.continueFailed", { message: ocInteropErrorText(error) }));
+    } finally {
+      setImportBusyId(null);
     }
   }
 
@@ -691,26 +888,42 @@ function OpenCodeSidebarBridge(props) {
   function renderDshRow(row) {
     var title = row.title || t("side.untitled");
     var stamp = ocRelativeTime(row.updated, lang, t);
+    var link = nav.links && nav.links[row.id] ? nav.links[row.id] : null;
+    var busy = importBusyId === row.id;
     return h("div", {
       key: row.id,
-      className: ocCls("oc-side-row", "is-dsh"),
+      className: ocCls("oc-side-row", "is-dsh", link && "is-linked", busy && "is-busy"),
       "data-oc-side-dsh-session": row.id,
+      "data-oc-side-linked": link ? link.sessionId : undefined,
       role: "treeitem",
-      title: title,
-      onClick: function () { ocDshOpenSession(row.id); }
+      title: link ? title + " — " + t("side.linkedTitle") : title,
+      onClick: function () { if (link) openLinkedDsh(link); else ocDshOpenSession(row.id); }
     },
       h("span", { className: "oc-side-row-slot" },
         row.busy ? h("span", { className: "oc-side-row-busy", title: t("side.busy"), "aria-label": t("side.busy") }) : null
       ),
       h("span", { className: "oc-side-row-title" }, title),
-      h("span", { className: "oc-side-row-badge" }, t("side.badge.dsh")),
+      link
+        ? h("span", { className: "oc-side-row-badge is-linked", title: t("side.linkedTitle") }, t("side.badge.linked"))
+        : h("span", { className: "oc-side-row-badge" }, t("side.badge.dsh")),
+      link ? null : h("span", { className: "oc-side-dsh-actions" },
+        h("button", {
+          type: "button",
+          className: "oc-side-continue-btn",
+          "data-oc-side-continue": row.id,
+          disabled: busy,
+          title: t("side.continueInOpenCode"),
+          "aria-label": t("side.continueInOpenCode") + ": " + title,
+          onClick: function (event) { if (event) event.stopPropagation(); continueDshInOpenCode(row); }
+        }, busy ? h("span", { className: "oc-side-continue-spin", "aria-hidden": "true" }) : null, busy ? t("side.continueBusy") : t("side.continueInOpenCode"))
+      ),
       h("span", { className: "oc-side-row-time" }, stamp)
     );
   }
 
   var switcher = h("div", {
     ref: sourceRef,
-    className: "oc-side-source",
+    className: ocCls("oc-side-source", indicator.ready && "is-ready"),
     role: "tablist",
     "aria-label": t("side.source.aria"),
     "data-oc-side-source": source
@@ -851,6 +1064,9 @@ ocAddStyles(`
 [data-slot="sidebar.workspaces"][data-oc-source="opencode"] > .oc-sidebar-portal-host{flex:1 1 auto;min-height:0}
 .oc-side-root{box-sizing:border-box;display:flex;flex-direction:column;flex:none;min-width:0;padding-right:var(--dsh-sidebar-inline-padding,12px);color:var(--dsw-alias-label-primary);font-family:inherit;font-size:14px;line-height:normal;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 [data-slot="sidebar.workspaces"][data-oc-source="opencode"] .oc-side-root{flex:1 1 auto;min-height:0}
+.oc-sidebar-portal-host{display:flex;flex-direction:column;flex:none;min-width:0;min-height:0}
+[data-oc-drawer-slot] > .oc-sidebar-portal-host{flex:1 1 auto;min-height:0;width:100%}
+[data-oc-drawer-slot] .oc-side-root{flex:1 1 auto;min-height:0;width:100%;height:100%;padding:2px 12px 8px}
 .oc-side-root *,.oc-side-root *:before,.oc-side-root *:after{box-sizing:border-box}
 .oc-side-root button,.oc-side-root input{font-family:inherit}
 .oc-side-root button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
@@ -860,7 +1076,8 @@ ocAddStyles(`
 .oc-side-source-btn{position:relative;z-index:1;flex:1 1 0;min-width:0;height:36px;padding:7px 8px;border:0;border-radius:var(--dsw-radius-md,12px);background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:14px;font-weight:400;line-height:22px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s var(--ds-ease-in-out),color .15s var(--ds-ease-in-out)}
 .oc-side-source-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .oc-side-source-btn.is-active{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
-.oc-side-source-indicator{position:absolute;left:0;bottom:-1px;height:2px;width:0;border-radius:2px;background:var(--dsw-alias-state-business-primary,#4176e6);pointer-events:none;transition:transform .3s var(--ds-ease-in-out),width .3s var(--ds-ease-in-out),opacity .18s var(--ds-ease-in-out);z-index:2}
+.oc-side-source-indicator{position:absolute;left:0;bottom:-1px;height:2px;width:0;border-radius:2px;background:var(--dsw-alias-state-business-primary,#4176e6);pointer-events:none;transition:transform .34s cubic-bezier(.22,.8,.24,1),width .34s cubic-bezier(.22,.8,.24,1),opacity .18s var(--ds-ease-in-out);z-index:2;will-change:transform,width}
+.oc-side-source:not(.is-ready) .oc-side-source-indicator{transition:none}
 .oc-side-subhead{display:flex;align-items:center;gap:6px;height:28px;margin:10px 4px 2px;padding-left:4px;border-top:.5px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
 .oc-side-subhead-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .oc-side-subhead-count{flex:none;font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption);font-variant-numeric:tabular-nums}
@@ -912,6 +1129,16 @@ ocAddStyles(`
 @keyframes oc-side-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .oc-side-row-title{flex:1;min-width:0;margin:0 6px 0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px}
 .oc-side-row-time{color:var(--dsw-alias-label-tertiary);flex:none;font-size:10px;line-height:16px;white-space:nowrap}
+.oc-side-dsh-actions{flex:none;display:inline-flex;align-items:center;opacity:0;width:0;overflow:hidden;pointer-events:none;transition:opacity .12s ease}
+.oc-side-row:hover .oc-side-dsh-actions,.oc-side-row:focus-within .oc-side-dsh-actions,.oc-side-row.is-busy .oc-side-dsh-actions{opacity:1;width:auto;pointer-events:auto}
+.oc-side-row:hover .oc-side-row-time,.oc-side-row:focus-within .oc-side-row-time,.oc-side-row.is-busy .oc-side-row-time{display:none}
+.oc-side-continue-btn{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border:0;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-state-business-primary,#4176e6);font-family:inherit;font-size:11px;line-height:16px;white-space:nowrap;cursor:pointer;flex:none}
+.oc-side-continue-btn:hover{background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-interactive-bg-hover))}
+.oc-side-continue-btn:disabled{cursor:default;opacity:.65}
+.oc-side-continue-spin{display:inline-block;width:9px;height:9px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:oc-side-spin .8s linear infinite}
+@keyframes oc-side-spin{to{transform:rotate(360deg)}}
+.oc-side-row-badge.is-linked{color:var(--dsw-alias-state-business-primary,#4176e6);background:var(--dsw-alias-interactive-bg-hover)}
+@media (hover:none){.oc-side-dsh-actions{opacity:1;width:auto;pointer-events:auto}.oc-side-row.is-dsh .oc-side-row-time{display:none}.oc-side-row.is-dsh .oc-side-row-badge{margin-right:4px}}
 .oc-side-row-actions{flex:none;align-items:center;gap:15px;display:none}
 .oc-side-row:hover .oc-side-row-actions,.oc-side-row.is-menu-open .oc-side-row-actions{display:inline-flex}
 .oc-side-row:hover .oc-side-row-time,.oc-side-row.is-menu-open .oc-side-row-time{display:none}
@@ -930,4 +1157,10 @@ ocAddStyles(`
 .oc-side-mini-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .oc-side-mini-btn.is-danger{color:var(--dsw-alias-state-error-primary,#ec1313)}
 .oc-side-mini-btn.is-danger:hover{background:var(--dsw-alias-interactive-bg-hover-danger,rgba(236,19,19,.08))}
+@media (prefers-reduced-motion: reduce){
+.oc-side-source-indicator{transition:none!important}
+.oc-side-source-btn,.oc-side-section-label,.oc-side-search-slot,.oc-side-search-input,.oc-side-arrow{transition:none!important}
+.oc-side-row-busy{animation:none!important}
+.oc-side-continue-spin{animation:none!important}
+}
 `);

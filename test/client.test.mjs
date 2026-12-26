@@ -71,7 +71,7 @@ test('DSH sidebar integration is wired through the native sidebar, not a second 
   assert.ok(nav.includes('translateX('), 'the indicator slides with a transform')
   assert.match(nav, /ResizeObserver/)
   assert.ok(nav.includes('background:var(--dsw-alias-state-business-primary'), 'the indicator uses DSH blue')
-  assert.ok(nav.includes('transition:transform .3s'), 'the indicator animates')
+  assert.match(nav, /transition:transform \.3\d*s/, 'the indicator animates')
   // Native DSH sessions are readable (and continuable) from the same list.
   assert.match(nav, /ocAttachDshSessions/)
   assert.match(nav, /uiWorkspace/)
@@ -91,7 +91,8 @@ test('DSH sidebar integration is wired through the native sidebar, not a second 
 
   assert.equal(main.includes('className: ocCls("oc-sidebar"'), false, 'main panel must not render an internal sidebar')
   assert.equal(main.includes('data-oc-scope'), false, 'internal all/folder scope toggle should be gone')
-  assert.equal(main.includes('aside'), false, 'main panel should not render an <aside> sidebar')
+  assert.equal((main.match(/h\("aside", \{/g) || []).length, 1, 'the only <aside> is the responsive chat drawer')
+  assert.match(main, /h\("aside", \{\s*id: "oc-side-drawer",\s*className: "oc-drawer"/)
   assert.ok(main.includes('ocNavPublish('), 'main panel must publish state to the shared sidebar store')
   assert.ok(main.includes('ocNavUseState()'), 'main panel must follow sidebar requests')
   assert.ok(main.includes('data-oc-new-chat'))
@@ -101,6 +102,84 @@ test('DSH sidebar integration is wired through the native sidebar, not a second 
   const b = build.indexOf("'src/client/sidebar-nav.js'")
   const c = build.indexOf("'src/client/main-panel.js'")
   assert.ok(a >= 0 && b > a && c > b, 'sidebar-nav.js must be bundled between ui.js and main-panel.js')
+})
+
+test('responsive shell: narrow drawer, composer-aware scroll and container-query tiers', () => {
+  const main = read('src/client/main-panel.js')
+  const nav = read('src/client/sidebar-nav.js')
+  const ui = read('src/client/ui.js')
+
+  // Narrow layout: the panel owns a slide-over drawer instead of squeezing its
+  // source switcher into DSH's 56px rail (or losing it when the rail is hidden).
+  assert.match(nav, /function ocSidebarIsNarrow\(/)
+  assert.match(nav, /function ocSidebarObserve\(/)
+  assert.match(nav, /rect\.width < 240/)
+  assert.match(nav, /\[data-oc-drawer-slot\]/)
+  assert.match(nav, /data-oc-surface/)
+  assert.match(main, /data-oc-drawer-slot/)
+  assert.match(main, /data-oc-drawer-trigger/)
+  assert.match(main, /data-oc-drawer-layer/)
+  assert.match(main, /\.oc-root\.is-narrow \.oc-side-drawer-trigger\{display:inline-flex\}/)
+  assert.match(main, /\.oc-drawer-layer\{/)
+  assert.match(main, /\.oc-drawer-layer\.is-open \.oc-drawer\{transform:translateX\(0\)\}/)
+  assert.match(main, /@keyframes oc-rise/)
+  assert.match(main, /aria-modal/)
+  assert.match(main, /shell\.setAttribute\("inert", ""\)/)
+  assert.match(main, /window\.addEventListener\("keydown", onKeyDown, true\)/)
+  assert.match(main, /oc-drawer-close/)
+
+  // Composer publishes its measured height; scroll padding, jump button, toast.
+  assert.match(main, /--oc-composer-h/)
+  assert.match(main, /new ResizeObserver\(apply\)/)
+  assert.match(main, /var\(--oc-composer-h,96px\) \* \.25/)
+  assert.match(main, /bottom:calc\(var\(--oc-composer-h,90px\) \+ 10px\)/)
+  assert.match(main, /bottom:calc\(var\(--oc-composer-h,90px\) \+ 30px\)/)
+
+  // Markdown tables scroll inside their wrapper instead of clipping or
+  // widening the panel (DSH's default wrapper is overflow-x:hidden).
+  assert.match(main, /\.oc-md-dsh \.md-table-wide/)
+  assert.match(main, /\[class\*="tableScroll"\]/)
+  assert.match(main, /overflow-x:auto!important/)
+
+  // Viewport media queries fought the container queries; the panel must react
+  // to its own inline size (window width AND DSH side columns).
+  assert.equal(/@media\s*\(max-width/.test(main), false, 'legacy viewport width media queries must be removed')
+  assert.ok(main.includes('@container ocpanel (max-width: 680px)'))
+  assert.ok(main.includes('@container ocpanel (max-width: 400px)'))
+  assert.ok(ui.includes('@container ocpanel (max-width: 780px)'))
+  assert.equal(/@media \(max-width: 780px\)/.test(ui), false)
+
+  // Reduced motion disables the slide, the message rise and the spinners.
+  assert.match(nav, /@media \(prefers-reduced-motion: reduce\)/)
+  assert.match(nav, /\.oc-side-source-indicator\{transition:none!important\}/)
+  assert.match(main, /@media \(prefers-reduced-motion: reduce\)/)
+  assert.match(main, /\.oc-msg\{animation:none\}/)
+  assert.match(main, /\.oc-drawer,\.oc-drawer-backdrop,\.oc-drawer-layer\{transition:none\}/)
+})
+
+test('DSH rows continue in OpenCode: interop links, badge and loading state', () => {
+  const nav = read('src/client/sidebar-nav.js')
+  const i18n = read('src/client/i18n.js')
+  const api = read('src/client/api.js')
+  assert.match(api, /function ocApiInteropLinks\(/)
+  assert.match(api, /function ocApiInteropImport\(/)
+  assert.match(nav, /links: \{\}/)
+  assert.match(nav, /function ocNavRefreshInteropLinks\(/)
+  assert.match(nav, /ocApiInteropLinks\(\)/)
+  assert.match(nav, /ocNavRefreshInteropLinks\(\)/)
+  assert.match(nav, /ocApiInteropImport\(row\.id, \{ directory: row\.directory \}\)/)
+  assert.match(nav, /data-oc-side-continue/)
+  assert.match(nav, /data-oc-side-linked/)
+  assert.match(nav, /side\.continueInOpenCode/)
+  assert.match(nav, /side\.continueFailed/)
+  assert.match(nav, /IMPORT_HAS_CONTINUATION/)
+  assert.match(nav, /setImportBusyId\(row\.id\)/)
+  assert.match(nav, /ocNavRememberLink\(/)
+  // Linked DSH rows open the OpenCode continuation instead of the native view.
+  assert.match(nav, /if \(link\) openLinkedDsh\(link\); else ocDshOpenSession\(row\.id\)/)
+  for (const key of ['side.continueInOpenCode', 'side.continueFailed', 'side.continueConflict', 'side.continueMissing', 'side.continueEmpty', 'side.badge.linked', 'side.linkedTitle']) {
+    assert.ok(i18n.split(key).length - 1 >= 2, 'missing en/zh i18n key ' + key)
+  }
 })
 
 test('injected CSS stays scoped to plugin classes (plus the single sidebar.workspaces hook)', () => {

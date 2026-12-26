@@ -1644,5 +1644,5 @@ ocAddStyles(`
 .oc-ctx-models{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:6px;padding-top:8px;border-top:0.5px solid var(--oc-border)}
 .oc-ctx-models .oc-ctx-card-sub{width:100%;margin-bottom:2px}
 .oc-ctx-model-chip{font-family:var(--oc-mono);font-size:10.5px;padding:2px 7px;border-radius:999px;background:var(--oc-bg-2);border:0.5px solid var(--oc-border);color:var(--oc-text-2)}
-@media (max-width: 780px){.oc-ctx-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.oc-ctx-grid{grid-template-columns:minmax(0,1fr)}}
+@container ocpanel (max-width: 780px){.oc-ctx-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.oc-ctx-grid{grid-template-columns:minmax(0,1fr)}}
 `);

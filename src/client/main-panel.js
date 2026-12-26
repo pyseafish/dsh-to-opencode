@@ -111,6 +111,9 @@ function MainPanel(props) {
   var dirDraftState = React.useState(""); var dirDraft = dirDraftState[0]; var setDirDraft = dirDraftState[1];
   var dirErrorState = React.useState(""); var dirError = dirErrorState[0]; var setDirError = dirErrorState[1];
   var jumpState = React.useState(false); var jump = jumpState[0]; var setJump = jumpState[1];
+  var sidebarNarrowState = React.useState(function () { return typeof ocSidebarIsNarrow === "function" ? ocSidebarIsNarrow() : false; });
+  var sidebarNarrow = sidebarNarrowState[0]; var setSidebarNarrow = sidebarNarrowState[1];
+  var drawerOpenState = React.useState(false); var drawerOpen = drawerOpenState[0]; var setDrawerOpen = drawerOpenState[1];
 
   // ----- refs -----
   var mountedRef = React.useRef(true);
@@ -156,6 +159,10 @@ function MainPanel(props) {
   var keysAnchorRef = React.useRef(null);
   var handledRequestRef = React.useRef(0);
   var handledCommandRef = React.useRef(0);
+  var rootRef = React.useRef(null);
+  var composerWrapRef = React.useRef(null);
+  var drawerRef = React.useRef(null);
+  var drawerTriggerRef = React.useRef(null);
 
   // ----- derived -----
   var serverStateKey = server && server.state ? String(server.state) : (phase === "loading" ? "starting" : "stopped");
@@ -1049,6 +1056,100 @@ function MainPanel(props) {
   ocUseDismiss(modelAnchorRef, popover === "model", closePopover);
   ocUseDismiss(keysAnchorRef, popover === "keys", closePopover);
 
+
+  // ----- responsive shell: narrow drawer + composer-aware scroll -----
+  React.useEffect(function () {
+    var stop = ocSidebarObserve(function (narrow) { setSidebarNarrow(!!narrow); });
+    setSidebarNarrow(ocSidebarIsNarrow());
+    return stop;
+  }, []);
+
+  React.useEffect(function () {
+    if (!sidebarNarrow && drawerOpen) setDrawerOpen(false);
+  }, [sidebarNarrow, drawerOpen]);
+
+  // Choosing a conversation (or starting a new chat) from the drawer closes
+  // it, even when the clicked row is already the active conversation.
+  var navRequestSeq = nav.request ? nav.request.seq : 0;
+  React.useEffect(function () {
+    if (drawerOpen) setDrawerOpen(false);
+  }, [nav.activeId, navRequestSeq]);
+
+  // Picking the native DSH source from the drawer returns to the DSH view.
+  React.useEffect(function () {
+    if (drawerOpen && nav.source === "dsh") setDrawerOpen(false);
+  }, [nav.source]);
+
+  React.useEffect(function () {
+    if (!drawerOpen) return;
+    var previous = null;
+    try { previous = document.activeElement; } catch (error) { previous = null; }
+    // The shell behind the modal is inert while the drawer is open; set the
+    // attribute directly so it works regardless of React boolean handling.
+    var shell = rootRef.current ? rootRef.current.querySelector(".oc-shell") : null;
+    if (shell) { try { shell.setAttribute("inert", ""); } catch (error) { /* ignore */ } }
+    var node = drawerRef.current;
+    if (node) {
+      var target = node.querySelector("button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled])");
+      try { (target || node).focus({ preventScroll: true }); } catch (error) { try { (target || node).focus(); } catch (e2) { /* ignore */ } }
+    }
+    function onKeyDown(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setDrawerOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      var root = drawerRef.current;
+      if (!root) return;
+      var list = Array.prototype.slice.call(root.querySelectorAll("button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"))
+        .filter(function (el) { return el.offsetParent !== null || el === document.activeElement; });
+      if (!list.length) return;
+      var first = list[0];
+      var last = list[list.length - 1];
+      var inside = root.contains(document.activeElement);
+      if (event.shiftKey && (!inside || document.activeElement === first)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (!inside || document.activeElement === last)) { event.preventDefault(); first.focus(); }
+    }
+    // Capture on window so Escape and Tab trapping win over page-level handlers.
+    try { window.addEventListener("keydown", onKeyDown, true); } catch (error) { /* ignore */ }
+    return function () {
+      try { window.removeEventListener("keydown", onKeyDown, true); } catch (error) { /* ignore */ }
+      if (shell) { try { shell.removeAttribute("inert"); } catch (error) { /* ignore */ } }
+      try {
+        if (previous && typeof previous.focus === "function" && document.contains(previous)) previous.focus({ preventScroll: true });
+      } catch (error) { /* ignore */ }
+    };
+  }, [drawerOpen]);
+
+  // The composer is a flex sibling of the scroll area, so the scroll content
+  // can slide under the jump button / last message. Publish its real height as
+  // a CSS variable and reserve that much room at the bottom of the list.
+  React.useEffect(function () {
+    var root = rootRef.current;
+    if (!root) return;
+    function apply() {
+      var host = rootRef.current;
+      if (!host) return;
+      var wrap = composerWrapRef.current;
+      var height = wrap ? Math.round(wrap.getBoundingClientRect().height) : 0;
+      host.style.setProperty("--oc-composer-h", height + "px");
+    }
+    apply();
+    var ro = null;
+    var wrap = composerWrapRef.current;
+    try {
+      if (wrap && typeof ResizeObserver === "function") { ro = new ResizeObserver(apply); ro.observe(wrap); }
+    } catch (error) { ro = null; }
+    try { window.addEventListener("resize", apply); } catch (error) { /* ignore */ }
+    return function () {
+      if (ro) { try { ro.disconnect(); } catch (error) { /* ignore */ } }
+      try { window.removeEventListener("resize", apply); } catch (error) { /* ignore */ }
+      if (rootRef.current) { try { rootRef.current.style.removeProperty("--oc-composer-h"); } catch (error) { /* ignore */ } }
+    };
+  }, [activeId, view, phase, serverReady]);
+
   // expose the latest closures to interval callbacks
   latestRef.current = {
     initialBoot: initialBoot,
@@ -1268,6 +1369,17 @@ function MainPanel(props) {
 
   var header = h("header", { className: "oc-header", "data-window-drag": "" },
     h("div", { className: "oc-header-left" },
+      h("button", {
+        type: "button",
+        ref: drawerTriggerRef,
+        className: "oc-icon-btn oc-side-drawer-trigger",
+        onClick: function () { setDrawerOpen(true); },
+        title: t("side.drawer.open"),
+        "aria-label": t("side.drawer.open"),
+        "aria-expanded": drawerOpen ? "true" : "false",
+        "aria-controls": "oc-side-drawer",
+        "data-oc-drawer-trigger": "1"
+      }, ocIcon("panel", 16)),
       h("button", {
         type: "button",
         className: "oc-icon-btn",
@@ -1551,7 +1663,7 @@ function MainPanel(props) {
     : null;
 
   var composerDisabled = phase !== "ready" || !serverReady;
-  var composer = showContext ? null : h("div", { className: "oc-composer-wrap" },
+  var composer = showContext ? null : h("div", { className: "oc-composer-wrap", ref: composerWrapRef },
     h("div", { className: ocCls("oc-composer", composerDisabled && "is-disabled", isWorking && "is-busy") },
       h("textarea", {
         ref: textareaRef,
@@ -1610,9 +1722,41 @@ function MainPanel(props) {
     composer
   );
 
-  return h("div", { className: "oc-root" },
-    header,
-    h("div", { className: "oc-body" }, h("main", { className: "oc-main" }, chatPane)),
+  var drawerLayer = h("div", {
+    className: ocCls("oc-drawer-layer", drawerOpen && "is-open"),
+    "data-oc-drawer-layer": "1",
+    "aria-hidden": drawerOpen ? "false" : "true"
+  },
+    h("div", { className: "oc-drawer-backdrop", onClick: function () { setDrawerOpen(false); } }),
+    h("aside", {
+      id: "oc-side-drawer",
+      className: "oc-drawer",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": t("side.drawer.title"),
+      tabIndex: -1,
+      ref: drawerRef
+    },
+      h("div", { className: "oc-drawer-head" },
+        h("span", { className: "oc-drawer-title" }, t("side.drawer.title")),
+        h("button", {
+          type: "button",
+          className: "oc-icon-btn oc-drawer-close",
+          onClick: function () { setDrawerOpen(false); },
+          title: t("side.drawer.close"),
+          "aria-label": t("side.drawer.close")
+        }, ocIcon("x", 16))
+      ),
+      h("div", { className: "oc-drawer-slot", "data-oc-drawer-slot": "1" })
+    )
+  );
+
+  return h("div", { className: ocCls("oc-root", sidebarNarrow && "is-narrow", drawerOpen && "is-drawer-open"), ref: rootRef },
+    h("div", { className: "oc-shell", "aria-hidden": drawerOpen ? "true" : undefined },
+      header,
+      h("div", { className: "oc-body" }, h("main", { className: "oc-main" }, chatPane))
+    ),
+    drawerLayer,
     h(OcToast, { toast: toast, onDismiss: function () { setToast(null); }, t: t })
   );
 }
@@ -1695,14 +1839,26 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-keys-pop{width:404px;max-width:calc(100vw - 28px);padding:0}
 .oc-keys-pop-body{padding:12px;max-height:min(540px,68vh);overflow:auto}
 .oc-body{flex:1;min-height:0;display:flex;position:relative}
+.oc-shell{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0}
+.oc-side-drawer-trigger{display:none}
+.oc-root.is-narrow .oc-side-drawer-trigger{display:inline-flex}
+.oc-drawer-layer{position:absolute;inset:0;z-index:120;display:flex;pointer-events:none;visibility:hidden;transition:visibility 0s linear .28s}
+.oc-drawer-layer.is-open{visibility:visible;pointer-events:auto;transition:none}
+.oc-drawer-backdrop{position:absolute;inset:0;background:rgba(9,14,24,.38);opacity:0;transition:opacity .24s ease}
+.oc-drawer-layer.is-open .oc-drawer-backdrop{opacity:1}
+.oc-drawer{position:absolute;left:0;top:0;bottom:0;width:min(320px,86vw);max-width:100%;display:flex;flex-direction:column;background:var(--oc-bg-1);border-right:.5px solid var(--oc-border);box-shadow:var(--oc-elev-prominent);transform:translateX(-104%);transition:transform .28s cubic-bezier(.22,.8,.24,1);outline:none;overflow:hidden}
+.oc-drawer-layer.is-open .oc-drawer{transform:translateX(0)}
+.oc-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;height:48px;flex:none;padding:0 10px 0 16px;border-bottom:.5px solid var(--oc-border)}
+.oc-drawer-title{font-size:14px;font-weight:500;color:var(--oc-text)}
+.oc-drawer-slot{flex:1 1 auto;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
 .oc-icon-btn-xs{width:24px;height:24px;border-radius:6px}
 .oc-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--oc-bg);position:relative}
 .oc-chat{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 .oc-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-scrollbar-bg-l2,rgba(15,23,42,.18)) transparent}
 .oc-scroll::-webkit-scrollbar,.oc-model-list::-webkit-scrollbar,.oc-keys-pop-body::-webkit-scrollbar,.oc-reasoning-body::-webkit-scrollbar,.oc-tool-pre::-webkit-scrollbar,.oc-dir-recent::-webkit-scrollbar,.oc-server-error::-webkit-scrollbar{width:8px;height:8px}
 .oc-scroll::-webkit-scrollbar-thumb,.oc-model-list::-webkit-scrollbar-thumb,.oc-keys-pop-body::-webkit-scrollbar-thumb,.oc-reasoning-body::-webkit-scrollbar-thumb,.oc-tool-pre::-webkit-scrollbar-thumb,.oc-dir-recent::-webkit-scrollbar-thumb,.oc-server-error::-webkit-scrollbar-thumb{background:var(--dsw-alias-scrollbar-bg-l2,rgba(15,23,42,.18));border-radius:8px}
-.oc-scroll::-webkit-scrollbar-thumb:hover,rgba(15,23,42,.28))}
-.oc-scroll-inner{max-width:860px;margin:0 auto;padding:18px 24px 26px;min-height:100%;display:flex;flex-direction:column}
+.oc-scroll::-webkit-scrollbar-thumb:hover,.oc-model-list::-webkit-scrollbar-thumb:hover,.oc-keys-pop-body::-webkit-scrollbar-thumb:hover,.oc-reasoning-body::-webkit-scrollbar-thumb:hover,.oc-tool-pre::-webkit-scrollbar-thumb:hover,.oc-dir-recent::-webkit-scrollbar-thumb:hover,.oc-server-error::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-scrollbar-hover-l2,rgba(15,23,42,.28))}
+.oc-scroll-inner{max-width:860px;margin:0 auto;padding:18px 24px calc(18px + var(--oc-composer-h,96px) * .25);min-height:100%;display:flex;flex-direction:column}
 .oc-center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px 0}
 .oc-day{display:flex;justify-content:center;padding:10px 0 2px}
 .oc-day span{font-size:11px;color:var(--oc-text-3);background:var(--oc-bg-2);border:0.5px solid var(--oc-border);border-radius:999px;padding:2px 10px}
@@ -1744,24 +1900,9 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-send-btn:focus-visible{outline:2px solid var(--oc-brand);outline-offset:2px}
 .oc-stop-btn{background:var(--oc-err)}
 .oc-stop-btn:hover{background:#c93a3f}
-.oc-jump-btn{position:absolute;right:24px;bottom:96px;z-index:12;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;border:0.5px solid var(--oc-border-2);background:var(--oc-bg-1);color:var(--oc-text-2);font-family:inherit;font-size:12px;cursor:pointer;box-shadow:0 4px 14px rgba(15,23,42,.12)}
+.oc-jump-btn{position:absolute;right:24px;bottom:calc(var(--oc-composer-h,90px) + 10px);z-index:12;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;border:0.5px solid var(--oc-border-2);background:var(--oc-bg-1);color:var(--oc-text-2);font-family:inherit;font-size:12px;cursor:pointer;box-shadow:0 4px 14px rgba(15,23,42,.12)}
 .oc-jump-btn:hover{color:var(--oc-text);background:var(--oc-hover-solid)}
 .oc-keys-btn-label{white-space:nowrap}
-@media (max-width: 900px){.oc-keys-btn-label{display:none}}
-@media (max-width: 760px){
-  .oc-scroll-inner{padding:14px 14px 20px}
-  .oc-composer-wrap{padding:0 10px 10px}
-  .oc-jump-btn{right:12px}
-  .oc-header{padding:0 8px 0 6px;gap:6px}
-  .oc-brand-name{display:none}
-  .oc-dir-chip{max-width:150px}
-  .oc-model-btn{max-width:140px}
-}
-@media (max-width: 560px){
-  .oc-composer-hint{display:none}
-  .oc-status-label{display:none}
-  .oc-dir-chip-text{display:none}
-}
 
 /* ======================================================================
    DSH alignment layer — mirrors DSH's own tokens, type scale and controls
@@ -1863,7 +2004,7 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-viewtab{height:40px;padding:0 1px;gap:6px;border-bottom:2px solid transparent;font-size:13px;line-height:20px;font-weight:400;color:var(--oc-text-3)}
 .oc-viewtab:hover{color:var(--oc-text-2)}
 .oc-viewtab.is-active{color:var(--oc-text);border-bottom-color:var(--oc-text);font-weight:500}
-.oc-scroll-inner{max-width:var(--dsh-chat-content-width,748px);padding:20px 24px 28px}
+.oc-scroll-inner{max-width:var(--dsh-chat-content-width,748px);padding:20px 24px calc(20px + var(--oc-composer-h,96px) * .25)}
 .oc-center{padding:12px 0}
 
 /* Messages */
@@ -1882,6 +2023,8 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-msg-content{font-size:var(--dsh-content-font-size,14px);line-height:calc(24px + var(--dsh-content-font-delta,0px));color:var(--oc-text)}
 .oc-md{font-size:inherit;line-height:inherit;color:inherit}
 .oc-md-dsh{font-size:inherit;line-height:inherit}
+.oc-md-dsh .md-table-wide,.oc-md-dsh [class*="tableScroll"]{display:block;max-width:100%;overflow-x:auto!important;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.oc-md-dsh .md-table-wide table,.oc-md-dsh [class*="tableScroll"] table{min-width:max-content}
 .oc-msg-foot{margin-top:8px;margin-left:-6px;gap:8px;min-height:28px}
 .oc-msg-foot .oc-msg-model,.oc-msg-foot .oc-msg-time{font-size:12px;line-height:18px;color:var(--oc-text-3)}
 .oc-msg-foot .oc-msg-model{flex:none}
@@ -1936,7 +2079,7 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-send-btn:disabled{opacity:.4}
 .oc-stop-btn{background:var(--oc-text);color:var(--oc-bg)}
 .oc-stop-btn:hover{background:var(--oc-text-2)}
-.oc-jump-btn{right:24px;bottom:92px;height:28px;padding:0 10px;gap:5px;border:.5px solid var(--oc-border-2);border-radius:999px;background:var(--oc-menu-bg);color:var(--oc-text-2);font-size:12px;line-height:18px;box-shadow:var(--oc-elev-panel)}
+.oc-jump-btn{right:24px;bottom:calc(var(--oc-composer-h,90px) + 10px);height:28px;padding:0 10px;gap:5px;border:.5px solid var(--oc-border-2);border-radius:999px;background:var(--oc-menu-bg);color:var(--oc-text-2);font-size:12px;line-height:18px;box-shadow:var(--oc-elev-panel)}
 .oc-jump-btn:hover{background:var(--oc-hover-solid);color:var(--oc-text)}
 
 /* Popovers / menus (DSH menu surface) */
@@ -2058,18 +2201,10 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-empty-desc{font-size:13px;line-height:20px;color:var(--oc-text-2)}
 .oc-empty-actions{gap:8px;margin-top:8px}
 .oc-error-block{margin:6px 0;padding:10px 12px;border:.5px solid var(--dsw-alias-border-l2,rgba(236,19,19,.25));border-radius:var(--oc-radius);background:var(--dsw-alias-code-diff-deleted,rgba(236,19,19,.06));font-size:13px;line-height:20px}
-.oc-toast{bottom:104px;gap:8px;padding:9px 10px 9px 14px;border:0;border-radius:var(--oc-radius);background:var(--dsw-alias-toast-bg,#353638);color:var(--dsw-alias-toast-label,#fff);box-shadow:var(--oc-elev-panel);font-size:13px;line-height:20px}
+.oc-toast{bottom:calc(var(--oc-composer-h,90px) + 30px);gap:8px;padding:9px 10px 9px 14px;border:0;border-radius:var(--oc-radius);background:var(--dsw-alias-toast-bg,#353638);color:var(--dsw-alias-toast-label,#fff);box-shadow:var(--oc-elev-panel);font-size:13px;line-height:20px}
 .oc-toast-ok > .oc-icon:first-child,.oc-toast-error > .oc-icon:first-child,.oc-toast-info > .oc-icon:first-child{color:inherit}
 .oc-toast-x{color:inherit;opacity:.72}
 .oc-toast-x:hover{background:rgba(255,255,255,.14);color:inherit}
-
-@media (max-width: 760px){
-  .oc-scroll-inner{padding:14px 14px 20px}
-  .oc-composer-wrap{padding:0 10px 10px}
-  .oc-header{height:48px;padding:0 8px 0 6px;gap:6px}
-  .oc-model-btn{max-width:160px}
-  .oc-dir-chip{max-width:140px}
-}
 
 /* ---------- responsive layout (panel-width aware) ----------
    The panel is a DSH main slot: its usable width changes with the window
@@ -2086,7 +2221,7 @@ html[data-fullscreen] .oc-root{padding-top:0}
 .oc-scroll-inner{min-width:0}
 .oc-body{min-width:0}
 @container ocpanel (max-width: 900px){
-  .oc-scroll-inner{padding:16px 18px 22px}
+  .oc-scroll-inner{padding:16px 18px calc(16px + var(--oc-composer-h,96px) * .25)}
   .oc-composer-wrap{padding:0 16px 12px}
   .oc-keys-btn-label{display:none}
   .oc-model-btn{max-width:220px}
@@ -2094,7 +2229,8 @@ html[data-fullscreen] .oc-root{padding-top:0}
   .oc-dir-chip{max-width:180px}
 }
 @container ocpanel (max-width: 680px){
-  .oc-scroll-inner{padding:12px 12px 18px}
+  .oc-scroll-inner{padding:12px 12px calc(14px + var(--oc-composer-h,96px) * .25)}
+  .oc-jump-btn{right:12px}
   .oc-composer-wrap{padding:0 10px 10px}
   .oc-dir-chip-text{display:none}
   .oc-brand-name{display:none}
@@ -2108,10 +2244,36 @@ html[data-fullscreen] .oc-root{padding-top:0}
   .oc-model-btn-text{display:none}
   .oc-model-btn{max-width:64px;padding:0 6px}
   .oc-header{height:44px;padding:0 8px 0 6px}
-  .oc-scroll-inner{padding:10px 8px 16px}
+  .oc-scroll-inner{padding:10px 8px calc(12px + var(--oc-composer-h,96px) * .25)}
+  .oc-composer-hint{display:none}
   .oc-composer{padding:6px 6px 5px}
   .oc-composer-bar{min-height:32px}
   .oc-viewtabs{gap:6px}
   .oc-viewtab{padding:0 8px}
+}
+@container ocpanel (max-width: 400px){
+  .oc-header{gap:4px;padding:0 6px 0 4px}
+  .oc-header-left{gap:2px}
+  .oc-header-right{gap:2px}
+  .oc-status-pill{padding:0 6px;gap:3px}
+  .oc-dir-chip{padding:0 5px}
+  .oc-model-btn{max-width:56px;padding:0 4px;gap:4px}
+  .oc-viewtabs{padding:0 8px;gap:4px}
+  .oc-viewtab{padding:0 6px}
+  .oc-scroll-inner{padding-left:6px;padding-right:6px}
+}
+
+/* ---------- motion polish (all short, all optional) ---------- */
+@keyframes oc-rise{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.oc-msg{animation:oc-rise .22s cubic-bezier(.22,.8,.24,1) both}
+.oc-viewtab{transition:color .16s ease,border-color .16s ease}
+.oc-send-btn,.oc-suggestion,.oc-icon-btn{transition:background .15s ease,color .15s ease,border-color .15s ease,transform .12s ease,opacity .15s ease}
+.oc-send-btn:not(:disabled):active,.oc-suggestion:active{transform:scale(.97)}
+
+@media (prefers-reduced-motion: reduce){
+  .oc-msg{animation:none}
+  .oc-drawer,.oc-drawer-backdrop,.oc-drawer-layer{transition:none}
+  .oc-viewtab,.oc-send-btn,.oc-suggestion,.oc-icon-btn{transition:none}
+  .oc-send-btn:not(:disabled):active,.oc-suggestion:active{transform:none}
 }
 `);
